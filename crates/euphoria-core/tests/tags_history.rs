@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use euphoria_core::tags::{
-    LoggedWrite, TagValues, TagWriteOptions, WriteLog, apply_plan, plan_write, read_tags,
-    undo_last_write,
+    LabelPlacement, LoggedWrite, TagValues, TagWriteOptions, WriteLog, apply_plan, plan_write,
+    read_tags, undo_last_write,
 };
 use euphoria_core::{EuphoriaError, Key, Mode};
 
@@ -324,4 +324,31 @@ fn damaged_log_is_an_error_and_changes_nothing() {
         "{error:?}"
     );
     assert!(scratch.contents() == after_write);
+}
+
+#[test]
+fn a_write_of_the_label_in_front_of_the_title_is_undone_to_the_exact_bytes() {
+    let scratch = Scratch::new("title-label");
+    let original = scratch.contents();
+    let options = TagWriteOptions {
+        label: LabelPlacement::TitleStart,
+        write_bpm: false,
+        ..TagWriteOptions::default()
+    };
+    let mut log = WriteLog::new(&scratch.logs());
+    for track in scratch.tracks() {
+        let plan = plan_write(&track, values(9, 7), &options).expect("the write is planned");
+        let outcome = log.apply(&plan).expect("the write is applied");
+        assert!(matches!(outcome, LoggedWrite::Recorded), "{outcome:?}");
+    }
+    for track in scratch.tracks() {
+        let tags = read_tags(&track).expect("the tags are read");
+        // The fixtures hold no title, so the label is the whole title.
+        assert_eq!(tags.title.as_deref(), Some("8A - Energy 7"));
+    }
+
+    let undone = undo_last_write(&scratch.logs()).unwrap().unwrap();
+    assert_eq!(undone.restored, scratch.tracks());
+    assert!(scratch.contents() == original);
+    assert!(scratch.log_files().is_empty());
 }

@@ -1800,6 +1800,32 @@ impl EuphoriaApp {
         self.remember_tag_settings(cx);
     }
 
+    /// Chooses what the key and energy label says.
+    pub(crate) fn set_label_content(
+        &mut self,
+        content: crate::tag_settings::LabelContentChoice,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.tag_settings.label_content = content;
+        self.remember_tag_settings(cx);
+    }
+
+    /// Chooses the notation of the key inside the label.
+    pub(crate) fn set_label_notation(
+        &mut self,
+        notation: crate::tag_settings::LabelNotationChoice,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.tag_settings.label_notation = notation;
+        self.remember_tag_settings(cx);
+    }
+
+    /// Ticks or unticks a zero before single digit Camelot numbers.
+    pub(crate) fn toggle_pad_camelot(&mut self, cx: &mut Context<'_, Self>) {
+        self.tag_settings.pad_camelot = !self.tag_settings.pad_camelot;
+        self.remember_tag_settings(cx);
+    }
+
     /// Ticks or unticks writing the tempo.
     pub(crate) fn toggle_write_tempo(&mut self, cx: &mut Context<'_, Self>) {
         self.tag_settings.write_tempo = !self.tag_settings.write_tempo;

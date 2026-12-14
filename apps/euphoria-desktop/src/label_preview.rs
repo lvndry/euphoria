@@ -18,6 +18,8 @@ use crate::tag_writing::{PlannedWrite, WriteTarget};
 
 /// The comment of the built-in example file.
 const EXAMPLE_COMMENT: &str = "Your comment";
+const EXAMPLE_TITLE: &str = "Your title";
+const EXAMPLE_ARTIST: &str = "Your artist";
 
 const EXAMPLE_FILE: &[u8] =
     include_bytes!("../../../crates/euphoria-core/tests/fixtures/sine-440hz-mono.mp3");
@@ -283,10 +285,11 @@ fn preview_field(
         .as_deref()
         .filter(|current| !current.is_empty())
     {
-        let placeholder = if name == "Grouping" {
-            "Your grouping"
-        } else {
-            "Your comment"
+        let placeholder = match name {
+            "Grouping" => "Your grouping",
+            "Title" => "Your title",
+            "Artist" => "Your artist",
+            _ => "Your comment",
         };
         before = before.replacen(current, placeholder, 1);
         after = after.replacen(current, placeholder, 1);
@@ -303,7 +306,7 @@ fn preview_field(
 
 /// What `field` of a file in `format` holds for `preset`, in words, and
 /// whether the energy label can go inside it. Fields that are none of the
-/// four everyone knows are named "Field".
+/// ones everyone knows are named "Field".
 pub(crate) fn field_name(
     format: euphoria_core::tags::TagFormat,
     preset: euphoria_core::tags::DjSoftware,
@@ -314,6 +317,10 @@ pub(crate) fn field_name(
         ("Comment", true)
     } else if is_in(format.grouping_fields()) {
         ("Grouping", true)
+    } else if is_in(format.title_fields()) {
+        ("Title", true)
+    } else if is_in(format.artist_fields()) {
+        ("Artist", true)
     } else if is_in(preset.key_fields(format)) || is_in(preset.key_fields_if_present(format)) {
         ("Key", false)
     } else if is_in(preset.bpm_fields(format)) || is_in(preset.bpm_fields_if_present(format)) {
@@ -400,10 +407,20 @@ fn example_file() -> Option<PathBuf> {
         std::fs::write(&path, EXAMPLE_FILE).ok()?;
         let plan = plan_edit(
             &path,
-            &[FieldEdit {
-                field: TagField::Comment,
-                change: TextChange::Set(EXAMPLE_COMMENT.to_string()),
-            }],
+            &[
+                FieldEdit {
+                    field: TagField::Title,
+                    change: TextChange::Set(EXAMPLE_TITLE.to_string()),
+                },
+                FieldEdit {
+                    field: TagField::Artist,
+                    change: TextChange::Set(EXAMPLE_ARTIST.to_string()),
+                },
+                FieldEdit {
+                    field: TagField::Comment,
+                    change: TextChange::Set(EXAMPLE_COMMENT.to_string()),
+                },
+            ],
         )
         .ok()?;
         apply_plan(&plan).ok()?;
