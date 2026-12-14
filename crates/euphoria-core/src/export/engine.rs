@@ -35,9 +35,8 @@ use super::rekordbox::{CueKind, Track};
 use crate::cue_colours::{ENERGY_COLOUR_STEPS, energy_step};
 use crate::error::EuphoriaError;
 use crate::key::{Key, Mode};
-use crate::tags::KeyNotation;
-use crate::tags::LabelPlacement;
 use crate::tags::label::{label_text, with_label};
+use crate::tags::{KeyNotation, LabelContent, LabelPlacement, TagValues, TagWriteOptions};
 
 /// The schema versions of `Information` this module writes, from Engine DJ
 /// 2.0 to Engine DJ 4.5 and 5.0. Any other version is refused.
@@ -117,13 +116,40 @@ impl std::fmt::Display for SchemaVersion {
 /// Choices that change what an Engine DJ export writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EngineOptions {
-    /// Where the key and energy label goes: the start or the end of the
-    /// comment, or nowhere. Engine DJ has no grouping field, so
-    /// [`LabelPlacement::Grouping`] writes no label.
+    /// Where the key and energy label goes: the start of the comment, the
+    /// end of the comment, the comment replaced, the start of the grouping,
+    /// or nowhere. Engine DJ has no grouping field, so
+    /// [`LabelPlacement::Grouping`] writes no label, and the title, artist
+    /// and comment-replace placements of a file write are refused, see
+    /// [`EngineOptions::validate`].
     pub label: LabelPlacement,
     /// How the key is spelled in the label. Engine DJ's Key column is
     /// filled from the key itself, in the notation set in its preferences.
     pub label_notation: KeyNotation,
+    /// What the label says: the key, the energy, both, or both with the
+    /// tempo between them. The tempo is written as a whole number.
+    pub label_content: LabelContent,
+    /// Camelot numbers 1 to 9 in the label take a leading zero, "05A".
+    pub pad_camelot: bool,
+}
+
+impl EngineOptions {
+    /// The options, checked. Fails with [`EuphoriaError::EngineLibrary`]
+    /// naming the allowed values when the placement is one an export to a
+    /// DJ program cannot write: an exported library shows its own title
+    /// and artist columns.
+    pub fn validate(&self, database: &Path) -> Result<(), EuphoriaError> {
+        if self.label.is_supported_by_exports() {
+            return Ok(());
+        }
+        Err(refuse(
+            database,
+            format!(
+                "Engine DJ cannot put the label in the title or the artist: choose {}",
+                LabelPlacement::supported_export_names()
+            ),
+        ))
+    }
 }
 
 /// One track to write, with the energy rating that goes into its label.
@@ -197,6 +223,7 @@ pub fn preview_library_update(
     tracks: &[EngineTrack<'_>],
     options: &EngineOptions,
 ) -> Result<EngineUpdate, EuphoriaError> {
+    options.validate(database)?;
     check_no_pending_write(database)?;
     let connection = open(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let schema = check_schema(&connection, database)?;
@@ -237,6 +264,7 @@ pub fn update_library(
     tracks: &[EngineTrack<'_>],
     options: &EngineOptions,
 ) -> Result<EngineUpdate, EuphoriaError> {
+    options.validate(database)?;
     check_no_pending_write(database)?;
     let reader = open(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let schema = check_schema(&reader, database)?;
@@ -605,11 +633,32 @@ fn row_update(
     let bpm = desired_bpm.filter(|(rounded, exact)| {
         Some(*rounded) != existing.bpm || Some(*exact) != existing.bpm_analyzed
     });
-    let label = label_text(track.key, entry.energy, options.label_notation);
+    let label = label_text(
+        TagValues {
+            key: track.key,
+            bpm: track.bpm.map(|bpm| bpm as f32),
+            energy: entry.energy,
+            ..TagValues::default()
+        },
+        &TagWriteOptions {
+            label_notation: Some(options.label_notation),
+            label_content: options.label_content,
+            pad_camelot: options.pad_camelot,
+            ..TagWriteOptions::default()
+        },
+    );
     let comment = existing.comment.as_deref();
+    let replaces = options.label == LabelPlacement::CommentReplace;
     let comment = match (options.label, label) {
-        (LabelPlacement::CommentStart, Some(label)) => Some(with_label(&label, comment, false)),
-        (LabelPlacement::CommentEnd, Some(label)) => Some(with_label(&label, comment, true)),
+        (LabelPlacement::CommentStart, Some(label)) => {
+            Some(with_label(&label, comment, false, replaces))
+        }
+        (LabelPlacement::CommentEnd, Some(label)) => {
+            Some(with_label(&label, comment, true, replaces))
+        }
+        (LabelPlacement::CommentReplace, Some(label)) => {
+            Some(with_label(&label, comment, false, true))
+        }
         _ => None,
     }
     .filter(|updated| Some(updated.as_str()) != comment);

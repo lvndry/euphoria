@@ -12,10 +12,10 @@ use anyhow::Result;
 use clap::{Args, Subcommand, ValueEnum};
 use euphoria_core::export::program_files::DjProgramChecks;
 use euphoria_core::tags::{
-    DjSoftware, KeyNotation, LabelPlacement, LoggedWrite, SeratoMarkers, SeratoReport, TagValues,
-    TagWriteOptions, WriteLog, WritePlan, WrittenValues, add_serato_markers,
-    default_write_log_directory, plan_write_with_history, undo_last_write_with_observer,
-    write_history,
+    DjSoftware, KeyNotation, LabelContent, LabelPlacement, LoggedWrite, SeratoMarkers,
+    SeratoReport, TagValues, TagWriteOptions, WriteLog, WritePlan, WrittenValues,
+    add_serato_markers, default_write_log_directory, plan_write_with_history,
+    undo_last_write_with_observer, write_history,
 };
 use euphoria_core::{CachedBatch, EuphoriaError, TrackAnalysis, default_cache_path};
 
@@ -73,10 +73,26 @@ pub struct WriteArguments {
     #[arg(long)]
     tempo: bool,
     /// Where the key and energy label, such as "8A - Energy 7", goes. The
-    /// text already in that field is kept. The default is `none` for the
-    /// generic preset and `comment-start` for the DJ programs' presets.
+    /// text already in that field is kept, except with `comment-replace`.
+    /// The default is `none` for the generic preset and `comment-start`
+    /// for the DJ programs' presets.
     #[arg(long, value_enum, value_name = "WHERE")]
     label: Option<LabelChoice>,
+    /// What the label says: the key, the energy, both, or both with the
+    /// tempo between them, as "8A - 124 - Energy 7". The default is
+    /// `key-energy`.
+    #[arg(long, value_enum, default_value_t, value_name = "WHAT")]
+    label_content: LabelContentChoice,
+    /// How the key is written inside the label, in another notation than
+    /// the key field, such as Camelot in the label and musical names in
+    /// the key field. Without this the label uses `--key-notation`.
+    #[arg(long, value_enum, value_name = "NOTATION")]
+    label_key_notation: Option<LabelKeyNotationChoice>,
+    /// Camelot numbers 1 to 9 are written with a leading zero, "05A", in
+    /// the key field and in the label, so that text sorting keeps them
+    /// together.
+    #[arg(long)]
+    pad_camelot: bool,
     /// Replace a key or tempo the file already has. Without this, a key
     /// or tempo that can be read is kept, except one that an earlier
     /// `tags write` wrote and that has not been changed since.
@@ -114,15 +130,67 @@ pub struct WriteArguments {
 
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
 enum LabelChoice {
+    /// In front of the title.
+    TitleStart,
+    /// After the title.
+    TitleEnd,
+    /// In front of the artist.
+    ArtistStart,
     /// In front of the comment.
     #[default]
     CommentStart,
     /// After the comment.
     CommentEnd,
+    /// The comment becomes only the label.
+    CommentReplace,
     /// In front of the grouping.
     Grouping,
     /// Nowhere: the energy is not written.
     None,
+}
+
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+enum LabelContentChoice {
+    /// The key and the energy.
+    #[default]
+    KeyEnergy,
+    /// The key only.
+    Key,
+    /// The energy only.
+    Energy,
+    /// The key, the tempo and the energy.
+    KeyTempoEnergy,
+}
+
+impl From<LabelContentChoice> for LabelContent {
+    fn from(choice: LabelContentChoice) -> Self {
+        match choice {
+            LabelContentChoice::KeyEnergy => LabelContent::KeyAndEnergy,
+            LabelContentChoice::Key => LabelContent::Key,
+            LabelContentChoice::Energy => LabelContent::Energy,
+            LabelContentChoice::KeyTempoEnergy => LabelContent::KeyTempoAndEnergy,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LabelKeyNotationChoice {
+    /// Camelot codes such as 8A.
+    Camelot,
+    /// Musical names such as Am.
+    Musical,
+    /// Open Key codes such as 1m.
+    OpenKey,
+}
+
+impl From<LabelKeyNotationChoice> for KeyNotation {
+    fn from(choice: LabelKeyNotationChoice) -> Self {
+        match choice {
+            LabelKeyNotationChoice::Camelot => KeyNotation::Camelot,
+            LabelKeyNotationChoice::Musical => KeyNotation::Musical,
+            LabelKeyNotationChoice::OpenKey => KeyNotation::OpenKey,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
@@ -164,12 +232,19 @@ impl WriteArguments {
             },
             write_bpm: !self.no_tempo && (self.tempo || preset.writes_bpm_by_default()),
             label: match self.label {
+                Some(LabelChoice::TitleStart) => LabelPlacement::TitleStart,
+                Some(LabelChoice::TitleEnd) => LabelPlacement::TitleEnd,
+                Some(LabelChoice::ArtistStart) => LabelPlacement::ArtistStart,
                 Some(LabelChoice::CommentStart) => LabelPlacement::CommentStart,
                 Some(LabelChoice::CommentEnd) => LabelPlacement::CommentEnd,
+                Some(LabelChoice::CommentReplace) => LabelPlacement::CommentReplace,
                 Some(LabelChoice::Grouping) => LabelPlacement::Grouping,
                 Some(LabelChoice::None) => LabelPlacement::None,
                 None => default_label(preset),
             },
+            label_content: self.label_content.into(),
+            label_notation: self.label_key_notation.map(Into::into),
+            pad_camelot: self.pad_camelot,
             preset,
             keep_existing: !self.overwrite,
             skip_low_confidence: !self.include_low_confidence,
@@ -684,6 +759,53 @@ mod tests {
             options_of(&["--label", "grouping"]).label,
             LabelPlacement::Grouping
         );
+    }
+
+    #[test]
+    fn every_label_choice_reaches_the_options() {
+        for (name, expected) in [
+            ("title-start", LabelPlacement::TitleStart),
+            ("title-end", LabelPlacement::TitleEnd),
+            ("artist-start", LabelPlacement::ArtistStart),
+            ("comment-start", LabelPlacement::CommentStart),
+            ("comment-end", LabelPlacement::CommentEnd),
+            ("comment-replace", LabelPlacement::CommentReplace),
+            ("grouping", LabelPlacement::Grouping),
+            ("none", LabelPlacement::None),
+        ] {
+            assert_eq!(options_of(&["--label", name]).label, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_label_content_notation_and_padding_reach_the_options() {
+        assert_eq!(options_of(&[]).label_content, LabelContent::KeyAndEnergy);
+        assert_eq!(options_of(&[]).label_notation, None);
+        assert!(!options_of(&[]).pad_camelot);
+        for (name, expected) in [
+            ("key-energy", LabelContent::KeyAndEnergy),
+            ("key", LabelContent::Key),
+            ("energy", LabelContent::Energy),
+            ("key-tempo-energy", LabelContent::KeyTempoAndEnergy),
+        ] {
+            assert_eq!(
+                options_of(&["--label-content", name]).label_content,
+                expected,
+                "{name}"
+            );
+        }
+        for (name, expected) in [
+            ("camelot", KeyNotation::Camelot),
+            ("musical", KeyNotation::Musical),
+            ("open-key", KeyNotation::OpenKey),
+        ] {
+            assert_eq!(
+                options_of(&["--label-key-notation", name]).label_notation,
+                Some(expected),
+                "{name}"
+            );
+        }
+        assert!(options_of(&["--pad-camelot"]).pad_camelot);
     }
 
     #[test]

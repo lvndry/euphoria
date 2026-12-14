@@ -89,6 +89,7 @@ fn choosing_advanced_mode_is_saved_and_the_session_follows(cx: &mut TestAppConte
     let path = folder.0.join("settings.json");
     let (window, view) = open_with(StemSettings::default(), Some(path.clone()), cx);
     cx.update(|cx| view.update(cx, |app, cx| app.open_settings(cx)));
+    crate::ui_tests::scroll_settings_to(window, ("separation-mode", 0_usize), cx);
 
     click(window, ("separation-mode", 1_usize), cx);
     cx.update(|cx| {
