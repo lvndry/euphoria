@@ -1146,6 +1146,22 @@ pub fn write_left_out_for_cues(
     )
 }
 
+/// Writes how many tracks keep their export because their cues are
+/// replaced, so importing the file swaps their old cues for Euphoria's.
+pub fn write_replaced_cues(
+    writer: &mut impl Write,
+    replaced: usize,
+    program: Program,
+) -> io::Result<()> {
+    writeln!(
+        writer,
+        "Replaced the cues of {} that already {} cues in your {} collection, so importing this file swaps them for Euphoria's.",
+        counted(replaced, "track", "tracks"),
+        if replaced == 1 { "has" } else { "have" },
+        program.name(),
+    )
+}
+
 /// The steps to bring an exported file into rekordbox.
 pub const REKORDBOX_IMPORT_STEPS: [&str; 3] = [
     "Preferences > View > Layout: tick rekordbox xml.",
@@ -1348,9 +1364,11 @@ pub fn write_serato_reports(
 ) -> io::Result<()> {
     let mut placed = 0;
     let mut kept = 0;
+    let mut replaced = 0;
     for (path, report) in reports {
         placed += report.placed.len();
         kept += report.kept;
+        replaced += report.replaced;
         let problems = report.notes();
         for problem in problems {
             write_warning(
@@ -1365,7 +1383,21 @@ pub fn write_serato_reports(
         "Serato: {} to add, {} of yours kept.",
         counted(placed, "cue point", "cue points"),
         counted(kept, "cue point", "cue points"),
-    )
+    )?;
+    let replaced_files = reports
+        .iter()
+        .filter(|(_, report)| report.replaced > 0)
+        .count();
+    if replaced > 0 {
+        writeln!(
+            writer,
+            "Replaced the {} cue points of yours that Euphoria's cues took the place of, in {} file{}.",
+            counted(replaced, "cue point", "cue points"),
+            counted(replaced_files, "file", "files"),
+            if replaced_files == 1 { "" } else { "s" },
+        )?;
+    }
+    Ok(())
 }
 
 /// Writes one `error:` line per file that was left out of a tag write or an

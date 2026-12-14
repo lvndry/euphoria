@@ -377,7 +377,7 @@ mod tests {
                 r#""panels":{"sidebar_folded":false,"inspector_width":320,"strip_height":180,"decks_height":null},"#,
                 r#""folder_tree":{"expanded":null,"selected":null},"column_widths":{},"#,
                 r#""tags":{"program":"generic","key_notation":"camelot","#,
-                r#""write_tempo":true,"write_cue_markers":false,"#,
+                r#""write_tempo":true,"write_cue_markers":false,"replace_cues":false,"#,
                 r#""colour_cues_by_energy":true,"replace_existing":false,"include_low_confidence":false,"#,
                 r#""write_after_analysis":true,"schema":1},"#,
                 r#""display":{"tempo_range":{"slowest":90,"fastest":180}},"#,

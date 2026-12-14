@@ -38,6 +38,7 @@ The first command checks the database and says how many songs would change, writ
 | `--beat-grid` | Write each track's beat grid, except grids rated low confidence. |
 | `--cues` | Write cues where each track's sections start, as hot cues 1 to 8. Needs `--beat-grid`. |
 | `--cue-colors <COLOURS>` | `energy` (the default) colours each cue analysis placed by the energy of its section, from blue for calm to red for intense; `fixed` keeps VirtualDJ's own cue colours. Your own cues keep their pad colour either way. See [energy of each cue](../concepts/accuracy.md#energy-of-each-cue). |
+| `--replace-cues` | Euphoria's hot cues replace the cues a song already has in VirtualDJ. Needs `--cues`. The backup copy of the database keeps the old cues. |
 | `--dry-run` | Show what would change and write nothing. |
 
 ## Where the database is
@@ -90,7 +91,7 @@ Before and after, for a track in A minor at 128 BPM with energy 7 and a hot cue 
 
 - Every other song, element and attribute, including ones Euphoria does not know, and the file's layout and line endings.
 - Play counts, colours, automix points and anything else in the songs it changes.
-- Your own cues: a song that has a cue point in VirtualDJ gets no cues from Euphoria.
+- Your own cues: a song that has a cue point in VirtualDJ gets no cues from Euphoria, unless `--replace-cues` is given. Replacing removes the cue points you set in VirtualDJ; the backup copy of the database keeps them, so put it back if you want them.
 - The text of your comment or grouping. A label an earlier export wrote is replaced, so exporting twice leaves one label.
 
 ## Undo

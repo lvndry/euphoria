@@ -224,6 +224,35 @@ fn a_song_with_its_own_cues_keeps_them() {
 }
 
 #[test]
+fn a_song_with_its_own_cues_gets_them_replaced_when_asked() {
+    let database = BEFORE.replace(
+        "  <Poi Pos=\"10.000000\"",
+        "  <Poi Name=\"Mine\" Pos=\"5.000000\" Num=\"1\" />\n  <Poi Pos=\"10.000000\"",
+    );
+    let track = track_at("/music/a.mp3");
+    let merged = merge_with(
+        &database,
+        &[&track],
+        VirtualDjOptions {
+            replace_cues: true,
+            ..VirtualDjOptions::default()
+        },
+    );
+    assert!(!merged.document.contains("Name=\"Mine\""));
+    assert!(merged.document.contains("Name=\"Drop\""));
+    assert!(
+        merged
+            .document
+            .contains("<Poi Pos=\"0.250000\" Type=\"beatgrid\" />")
+    );
+    assert!(merged.kept_own_cues.is_empty());
+    assert_eq!(
+        merged.replaced_own_cues,
+        vec![PathBuf::from("/music/a.mp3")]
+    );
+}
+
+#[test]
 fn memory_cues_without_a_pad_are_counted_and_left_out() {
     let track = Track {
         cue_points: vec![cue("Intro", 4, CueKind::Memory)],
@@ -244,6 +273,7 @@ fn label_placements() {
             VirtualDjOptions {
                 label,
                 label_notation,
+                ..VirtualDjOptions::default()
             },
         )
         .document

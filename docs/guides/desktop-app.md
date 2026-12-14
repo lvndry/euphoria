@@ -757,6 +757,8 @@ With **Cues** on, for rekordbox, Engine DJ and VirtualDJ, **Colour cues by energ
 
 For rekordbox and Traktor, cues need the beat grid and your own collection file (rekordbox: File > Export Collection in xml format; Traktor: `collection.nml`). Tracks that already have cues there are left out of the file so importing it cannot change them, and the export is refused when cued tracks of that collection match no file on this computer, unless you tick the box that allows it. The file is never written over your Traktor collection.
 
+With cues on, the sheet also offers **Replace cues already there**, off by default. Off, tracks that already have cues keep them. On, those tracks stay in the export (rekordbox and Traktor) or their hot cues are replaced (Engine DJ and VirtualDJ), so the import replaces the cues you set in the program with Euphoria's. The review says how many tracks' cues would be replaced.
+
 Engine DJ and VirtualDJ keep every safety of the command line, because the app calls the same code: a copy of the database is saved first and its path is shown in the review, the export is refused while the program is running, an Engine DJ library whose schema version Euphoria was not checked against is refused, and tracks with cues of their own in the program keep them.
 
 The export runs off the main thread, but it has no per-track counter: the sheet says whether it is checking or writing and cannot be closed meanwhile.
@@ -800,6 +802,7 @@ How tags are written. Every setting has one short line under its name; where the
 | Low confidence | A key or tempo rated low confidence is left out and listed in the preview. The switch **Write low confidence values** (off) writes them. A key or tempo you corrected counts as high. |
 | Tempo | Whether the tempo is written. Choosing Serato unticks it, because Serato detects the tempo itself only for files that have none; you can tick it again. |
 | Cue markers | Whether each track's cues and beat grid are written as Serato cue points, which Serato DJ, Mixxx and VirtualDJ read. Off by default. Your edited cues go in on their pads; memory cues are left out. WAV and Ogg files get none. |
+| Replace cues already there | Under **Write cue markers**, and only shown with it on. Off by default: cue points already in the files keep their place. On, Euphoria's cues take the place of the hot cues the files already have in Serato. Your saved loops, the track colour, the BPM lock and the beat grid are kept either way, and undo puts the old cues back. |
 | Colour cues by energy | Whether each automatic cue is coloured by the [energy of its section](../concepts/accuracy.md#energy-of-each-cue), blue for calm up to red for intense, in cue markers and in **File > Export Library...**. On by default. Your own cues keep their pad colour. Off keeps the colours each program gives its pads. |
 
 ![The Energy label choices with End of the comment chosen, and the In your files box under them: Key 4A, BPM 129 and the comment 4A - Energy 7 with the label in the accent colour, captioned Selected track.](../images/desktop-app/settings-label-end.png)

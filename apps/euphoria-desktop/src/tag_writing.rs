@@ -214,7 +214,8 @@ pub(crate) fn plan_writes_reading(
                     target.edited_cues.clone(),
                     settings.cue_colours(),
                 )
-                .with_loops(&target.saved_loops, f64::from(written.duration_seconds));
+                .with_loops(&target.saved_loops, f64::from(written.duration_seconds))
+                .with_replace_cues(settings.replace_cues);
                 let report = match &loaded {
                     Some(Ok(tags)) => add_serato_markers_from(&mut plan, &markers, tags)?,
                     _ => add_serato_markers(&mut plan, &markers)?,

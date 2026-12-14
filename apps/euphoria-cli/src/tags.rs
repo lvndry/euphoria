@@ -108,6 +108,11 @@ pub struct WriteArguments {
         requires = "serato_markers"
     )]
     cue_colors: crate::export::CueColorsChoice,
+    /// Euphoria's cues replace the hot cues the files already have in
+    /// Serato. Needs --serato-markers. Undo tag write puts the old cues
+    /// back.
+    #[arg(long, requires = "serato_markers")]
+    replace_cues: bool,
     #[command(flatten)]
     analysis: AnalysisOptions,
 }
@@ -282,7 +287,8 @@ fn write(arguments: &WriteArguments) -> Result<ExitCode> {
                         edits.cues.clone(),
                         arguments.cue_colors.into(),
                     )
-                    .with_loops(&edits.loops, f64::from(written.duration_seconds)),
+                    .with_loops(&edits.loops, f64::from(written.duration_seconds))
+                    .with_replace_cues(arguments.replace_cues),
                 )?;
                 serato_reports.push((result.path.clone(), report));
             }

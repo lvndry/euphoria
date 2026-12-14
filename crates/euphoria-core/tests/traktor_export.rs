@@ -33,6 +33,7 @@ fn options() -> TraktorOptions {
             day: 11,
             seconds_of_day: 3_600,
         },
+        replace_cues: false,
     }
 }
 

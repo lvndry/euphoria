@@ -130,6 +130,8 @@ Euphoria never changes cues you set in rekordbox, even for a track whose cues yo
 euphoria export rekordbox ~/Music/DJ --output ~/Music/euphoria.xml --beat-grid --cues --collection ~/Music/rekordbox-collection.xml
 ```
 
+DJs who want Euphoria's cues on those tracks instead can pass `--replace-cues`: the cued tracks are kept in the file and importing it replaces their cues. Replacing removes your own hot cues in rekordbox, and a written XML file keeps no copy, so keep a copy of the file if you may want them back. The command says how many tracks' cues it replaced.
+
 Export your collection again before each export, so it lists the cues you set since. Export it on the computer you export from: a track with cues whose file Euphoria cannot find stops the export, since its cues could not be protected. The [command reference](../reference/cli.md#cue-points) explains this and `--allow-unmatched-cued-tracks`. The command says how many tracks it left out. To update the key and tempo of those tracks, export again without `--cues`; that file has no cues, but see [what happens to tracks you already have](#what-happens-to-tracks-you-already-have) before importing it.
 
 Each hot cue analysis placed gets the colour of the energy of its section, as `Red`, `Green` and `Blue` attributes of its `POSITION_MARK`: blue for the calmest sections, then teal, green, amber and red for the most intense (see [energy of each cue](../concepts/accuracy.md#energy-of-each-cue)). Memory cues get no colour, and neither do cues you edited, so rekordbox shows them in its own colours. rekordbox shows hot cues in a palette of its own and may show the nearest of its colours. **(not verified)** To keep the cues in rekordbox's colours, add `--cue-colors fixed`.
