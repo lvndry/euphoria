@@ -136,7 +136,7 @@ pub use export::{
     playlist_count, playlists_from_folders, render_corrections_jsonl, render_m3u8,
     write_corrections_file, write_m3u8_file,
 };
-pub use favorites::{FavoriteTransition, StoredFavorites};
+pub use favorites::{FavoriteMashup, FavoriteTransition, SavedDeck, StoredFavorites};
 pub use harmony::{
     CurvePreset, Deviation, EnergyCurve, LeftOut, MissingFeature, MixMatch, MixOptions, MixTrack,
     Pin, PinPosition, PlannedTrack, Relation, SetError, SetOptions, SetPlan, SetTrack, TempoFit,

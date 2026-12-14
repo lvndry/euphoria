@@ -142,6 +142,8 @@ mod rescan_ui_tests;
 mod reveal;
 #[cfg(test)]
 mod row_actions_ui_tests;
+#[cfg(test)]
+mod saved_mashup_ui_tests;
 mod scan_status;
 #[cfg(test)]
 mod scan_status_ui_tests;

@@ -260,6 +260,16 @@ pub(crate) fn ideas(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Div
                 .test_support(),
         )
         .child(
+            secondary_button("Shuffle", &palette)
+                .id("mashup-shuffle")
+                .tooltip(|window, cx| {
+                    Tooltip::new("Show the ideas in a new order, spread across key shifts.")
+                        .build(window, cx)
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.shuffle_mashup_ideas(cx)))
+                .test_support(),
+        )
+        .child(
             secondary_button("Play both", &palette)
                 .id("mashup-play")
                 .tooltip(|window, cx| {
@@ -279,6 +289,18 @@ pub(crate) fn ideas(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Div
                     .build(window, cx)
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.export_mashup(cx)))
+                .test_support(),
+        )
+        .child(
+            secondary_button("Save mashup", &palette)
+                .id("mashup-save")
+                .tooltip(|window, cx| {
+                    Tooltip::new(
+                        "Keep the pair as a favorite: both tracks, with their key shifts, stems and where each starts.",
+                    )
+                    .build(window, cx)
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.save_mashup(cx)))
                 .test_support(),
         )
         .child(div().flex_1())

@@ -428,6 +428,8 @@ pub(crate) struct Decks {
     pub(crate) ideas: Vec<MashupIdea>,
     /// The idea on deck B, as the arrows step through them.
     pub(crate) idea_index: Option<usize>,
+    /// The seed the idea order was shuffled with, 0 for the ranked order.
+    pub(crate) idea_seed: u64,
     /// The stems found in the cache, and how they sound.
     pub(crate) stem_library: StemLibrary,
     /// Which decks the user set to a part by hand, so the other deck
@@ -522,6 +524,7 @@ impl Default for Decks {
             last_touched_deck: DeckId::A,
             ideas: Vec::new(),
             idea_index: None,
+            idea_seed: 0,
             stem_library: StemLibrary::default(),
             pairing: StemPairing::default(),
             stem_fader_bounds: Default::default(),
@@ -834,6 +837,7 @@ impl EuphoriaApp {
             self.scan_for_stems(cx);
         }
         if deck == DeckId::A {
+            self.decks.idea_seed = 0;
             self.refresh_suggestions();
         }
         self.decks.plan_window = 0;

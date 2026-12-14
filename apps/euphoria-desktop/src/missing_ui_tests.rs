@@ -51,6 +51,7 @@ fn open_with_missing_files(name: &str, cx: &mut TestAppContext) -> MissingLibrar
         .save_favorites(&StoredFavorites {
             tracks: vec![entries[1].clone()],
             transitions: Vec::new(),
+            mashups: Vec::new(),
         })
         .unwrap();
     drop(store);

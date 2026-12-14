@@ -26,18 +26,23 @@ pub(crate) enum ToastAction {
     UndoTagWrite,
     /// Shows the file or folder that was written in the file manager.
     Reveal(PathBuf),
+    /// Takes away the mashup saved last.
+    UndoSaveMashup,
 }
 
 impl ToastAction {
     pub(crate) fn label(&self) -> &'static str {
         match self {
-            ToastAction::UndoTagWrite => "Undo",
+            ToastAction::UndoTagWrite | ToastAction::UndoSaveMashup => "Undo",
             ToastAction::Reveal(_) => crate::reveal::show_label(),
         }
     }
 
     pub(crate) fn is_undo(&self) -> bool {
-        matches!(self, ToastAction::UndoTagWrite)
+        matches!(
+            self,
+            ToastAction::UndoTagWrite | ToastAction::UndoSaveMashup
+        )
     }
 }
 
