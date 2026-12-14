@@ -7,7 +7,7 @@ description: Run the Euphoria desktop app from source and see what it does today
 
 The desktop app shows your library as a table: add folders, watch each track get its key and tempo, then sort, search and find tracks that mix together. It uses the same analysis as the command line tool, so both give the same answers.
 
-The app is an early version. It runs from a source checkout on macOS; there is no download yet.
+Download it from the [releases page](https://github.com/lvndry/euphoria/releases/latest), install it as [installation](../getting-started/installation.md) describes, or run it from source as below.
 
 ## Run it from source
 
@@ -312,7 +312,7 @@ A value you set wins everywhere: in the table and search, in **Mixes well with**
 - **Look at a row in place.** Clicking a row opens it inside the list and leaves everything else alone: the selection and the inspector stay where they were, on the playing track if you started it from there, and the sound goes on. The open row shows the track's key, tempo and energy in one line, under its labels, and three buttons: **Play** (**Load on deck B** when the decks are open), **Plan transition**, which opens the [transition planner](#plan-a-transition-in-the-focus-view) from the playing track to this one, and **Add to set**, shown when there is a set in the set builder. One row is open at a time. Click it again, or press Escape, to close it; Up and Down open the row above or below. The row opens and closes with a short ease, and at once when Reduce motion is on.
 - **Play a row.** Press Enter, double-click a row, or click **Play** in the open row to play it in the player, or to load it on deck B when the decks are open. Enter plays the open row, or the first when none is open. The track that plays goes on until the new one starts, and then the inspector and the list follow the new track. The icon buttons that show when you point at a row do the same: play, and load on deck B.
 
-Dragging a row onto deck B is not supported: the decks accept no drops yet. Use Enter, double-click or the load button.
+You can also drag a row from the table onto deck A or deck B to load it there. When several rows are selected, the row you grab is the one that loads.
 
 ### The Camelot wheel
 
@@ -412,12 +412,13 @@ The progress bar is the same everywhere a separation shows: the Stems section, t
 
 Two decks under the table let you try a transition before the set: **Decks** in the toolbar, **View > Decks** or Command Shift D shows them, and the same again hides them and stops their sound. While they are on screen they take the sound, so the player pauses. Close the decks to use the track player again.
 
-- **Load a track**: select it in the table and click **Load selected** on deck A or deck B, or click a track in **Next on deck B** to put it on deck B.
+- **Load a track**: select it in the table and click **Load selected** on deck A or deck B, drag a row from the table onto a deck, or click a track in **Next on deck B** to put it on deck B.
 - **Each deck** shows its key, its tempo, its waveform with a mark on every bar of its beat grid and on each cue, its energy over time, and its cues as buttons. Click or drag on the waveform to move the deck there.
 - **Play** starts a deck, and **Pause** holds it. When the other deck is playing, playback is scheduled so their upcoming downbeats line up. It starts from the selected position and may wait additional bars to align them; the button says so while it waits. A cue button plays from that cue with the same alignment.
 - **Sync to A**, on by default, plays deck B at deck A's tempo: a track at 125 BPM next to one at 120 plays at 96 percent of its speed. A track counted at half or double tempo is matched at that tempo. **Key lock**, on by default, keeps a deck's pitch when its speed changes; off, the pitch follows the speed as on a turntable. **Key lock** and **Sync to A** are switch rows, each with a one line helper under its name, like every other on/off setting. The deck shows its own tempo and the tempo heard, such as 125.0 → 120.0 BPM.
 - **The mixer** has a volume fader for each deck and a crossfader between them. The crossfader moves equal power from one deck to the other: at the middle both play at about 71 percent, and a deck at the near end of the fader plays at full. Use the deck faders to balance the combined level. Under the mixer, the share of one core each deck takes and any frames the decoders could not fill in time are shown, for checking that playback keeps up.
 - **Loop bars** 1, 2, 4, 8 and 16 loop that many bars of a deck from its next downbeat. The loop is marked on the waveform, and the lit button shows the length. The deck keeps the samples of the loop's first pass and plays them again, so every repeat is the same sound and joins the next on the beat, with no gap. Press the lit button again to leave: the loop plays to its end once more and the track carries on from there, still on the beat. Another length starts a new loop at the next downbeat. Moving the deck, playing a cue or loading a track ends the loop. Looping needs the track's beat grid, so a track whose tempo you corrected by hand does not loop.
+- **Keys**: while the decks are open, they act on the deck you last touched. Space plays or pauses it, **A** and **B** load the selected track on deck A or deck B, **S** turns **Sync to A** on or off, **L** loops 4 bars, and **K** turns **Key lock** on or off. These keys win over the library's own while the decks are open.
 
 Time stretching is done by the [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) library. The decks keep a quiet **Load** note under the faders; point at it for the share of a core each deck uses. It turns into an amber "Sound skipped: the computer was busy" when the decks could not prepare the next slice of sound in time, which you hear as a short click or gap; the tooltip gives how many samples were missed. It usually means another heavy program was running at the same moment. While the decks are open the track player at the bottom is hidden, since the decks hold the sound. Decks only line up on downbeats when both tracks have a beat grid, which is found during analysis; a track whose tempo you corrected by hand has no grid, since the grid was fitted to the detected tempo, and starts at once.
 
@@ -574,6 +575,8 @@ Three buttons act on the best window, with the same words in the planner, and th
 - **Open on the decks** opens the decks, loads A on deck A and B on deck B, each paused on its downbeat at the start of the window, with sync on so that B follows A's tempo, and leaves the planner and the focus view, for mixing by hand. Play deck A, then deck B: B starts on the next downbeat of A. The decks header then shows **← Back to plan**, and **Esc** does the same: it returns to the planner with the same two tracks, the same window and the page scrolled as it was. The decks stay loaded but are paused, because while the planner is open its own transport is the only thing that plays. The load is not tested with real audio output.
 - **Save as favorite transition** marks the transition from A into B as a [favorite](#favorite-transitions) with the window's sentence as its note.
 - **Open planner →**, a link in the card header, covers the focus view with the planner. **Esc**, or the **Focus view** button, goes back.
+
+In the planner, **A** saves the shown transition as a favorite, **P** opens it on the decks, and **L** locks or unlocks it.
 
 The planner is one screen. On the left is **A**, the track you came from, and under it the tracks that fit after it, ranked by the same ranking as **Next after** in the library (same **Keep**, **Lift** and **Drop**, same pills for the key relation, the tempo move and the energy change, and the same filters, so the filter bar narrows it). **Click a track** and it becomes B: its best window is worked out and the transition plays at once, A from 8 bars before the mix point into B at the plan's tempo. **Up** and **Down** move to the next or previous track and play it the same way, so you can hear B after B; **Space** stops and starts. On the right is the timeline, from top to bottom:
 
@@ -911,9 +914,9 @@ The screenshots on this page and in the README show a demo library of GiantSteps
 
 ## Not there yet
 
-- On the decks: mashups of more than two tracks, favorite transitions, nudging, pitch bend, and loops shorter than a bar or moved by hand.
+- On the decks: mashups of more than two tracks, nudging, pitch bend, and loops shorter than a bar or moved by hand.
 - Rating favorites (more than one star), and exporting favorite transitions with their notes.
-- Loops, and cue colours.
+- Choosing the colour of each cue by hand.
 - The metronome's lock to a playing track and the playback tempo are tested for click and playhead timing, pitch and the headless interface, not heard on a real output: listen for yourself and report anything off. The metronome and the track are separate sounds in the output, so a few milliseconds of difference between them from the device's buffers is possible.
 - Hearing the reference tone and piano has not been checked by an automated test, which can only check that their sound is made and mixed: listen for yourself and report anything off.
 - Windows builds. On Linux the app is built, linted and its headless interface tests run on every change, and each release's AppImage is started on a clean Ubuntu 22.04 under a virtual X server, but playback, the file dialogs and a real Wayland session are not checked by an automated test there yet. Linux has no menu bar: the theme is chosen from the toolbar, but **Reset Column Widths** has no other control there yet. The keyboard shortcuts use Control where macOS uses Command.

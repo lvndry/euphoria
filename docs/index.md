@@ -25,7 +25,7 @@ It is an open alternative to paid harmonic mixing tools such as Mixed In Key.
 - Reads MP3, M4A and MP4 (AAC or ALAC), FLAC, Ogg Vorbis, WAV and AIFF.
 - Shows your library in a desktop app with a sortable track table, waveforms and suggestions for tracks that mix together. The app is [downloadable for macOS](getting-started/installation.md#download-for-macos).
 
-Exports for Serato and Engine DJ are in development.
+An export of Serato crates is in development; Serato already reads keys, cues and beat grids from the tags Euphoria writes.
 
 ## Where to start
 
