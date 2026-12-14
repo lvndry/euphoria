@@ -15,6 +15,7 @@ use euphoria_core::harmony::transition::matching_rate;
 use euphoria_core::harmony::{
     BpmRange, EnergyRange, Layering, MashupMatch, MashupOptions, MashupReason, MashupTrack,
     MixTrack, Side, StemPart, StemProfile, TempoScaling, genre_fits, mashups_for, pair_parts,
+    shuffle_ideas,
 };
 use euphoria_core::mashup::{MASHUP_SAMPLE_RATE, MashupDeck, WrittenMashup, write_mashup};
 use euphoria_core::shift::ExistingOutput;
@@ -112,6 +113,15 @@ pub struct MashupArguments {
     /// How many ideas to list.
     #[arg(long, default_value_t = DEFAULT_LIMIT, value_name = "COUNT", conflicts_with = "render")]
     limit: usize,
+    /// Show the ideas in a new order from this seed, spread across the key
+    /// shifts. 0, the default, keeps the ranked order.
+    #[arg(
+        long,
+        default_value_t = 0,
+        value_name = "SEED",
+        conflicts_with = "render"
+    )]
+    shuffle: u64,
     /// Print JSON instead of text.
     #[arg(long)]
     json: bool,
@@ -409,10 +419,11 @@ fn list_ideas(arguments: &MashupArguments, reference_part: Option<StemPart>) -> 
             candidate.find_stems(stem_cache.as_ref());
         }
     }
-    let ideas: Vec<MashupMatch<'_, Layerable>> = mashups_for(&reference, &candidates, &options)
+    let mut ideas: Vec<MashupMatch<'_, Layerable>> = mashups_for(&reference, &candidates, &options)
         .into_iter()
-        .take(arguments.limit)
         .collect();
+    shuffle_ideas(&mut ideas, arguments.shuffle);
+    ideas.truncate(arguments.limit);
 
     let mut standard_output = io::stdout().lock();
     if arguments.json {

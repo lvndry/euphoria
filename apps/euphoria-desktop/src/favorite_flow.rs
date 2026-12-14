@@ -158,6 +158,44 @@ impl EuphoriaApp {
         cx.notify();
     }
 
+    /// Puts the note of the mashup saved at `position` in the field, to be
+    /// typed. Enter or leaving the field saves it; an empty note takes the
+    /// note away.
+    pub(crate) fn start_editing_mashup_note(
+        &mut self,
+        position: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(mashup) = self.session.favorites().mashups().get(position) else {
+            return;
+        };
+        let note = mashup.note.clone().unwrap_or_default();
+        self.editing_mashup_note = Some(position);
+        self.transition_note_input.update(cx, |input, cx| {
+            input.set_value(note, window, cx);
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Takes the note typed for the mashup being noted.
+    pub(crate) fn finish_editing_mashup_note(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(position) = self.editing_mashup_note.take() else {
+            return;
+        };
+        let typed = self.transition_note_input.read(cx).value().to_string();
+        let before = self.session.favorites().revision();
+        self.session
+            .favorites_mut()
+            .set_mashup_note(position, &typed);
+        if self.session.favorites().revision() != before {
+            self.save_favorites(cx);
+        }
+        cx.notify();
+    }
+
     /// Keeps the favorites in the background. Files are read there when
     /// their content is not known yet.
     pub(crate) fn save_favorites(&mut self, cx: &mut Context<'_, Self>) {

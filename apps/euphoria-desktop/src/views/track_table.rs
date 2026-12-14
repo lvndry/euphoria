@@ -280,6 +280,7 @@ fn heading(app: &EuphoriaApp, palette: &Palette, cx: &mut Context<'_, EuphoriaAp
                 )
                 .children(crate::views::playlists::set_summary(app, cx))
                 .children(crate::views::favorites::favorites_summary(app, cx))
+                .children(crate::views::favorites::mashups_section(app, cx))
                 .when(
                     app.filter == LibraryFilter::NeedsReview && playlist.is_none(),
                     |heading| {

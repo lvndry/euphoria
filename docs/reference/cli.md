@@ -796,6 +796,7 @@ Layer over Low Tide  8A  124.0 BPM  energy 6
 | `--genre <TEXT>` | Choose only tracks whose genre tag contains the text, ignoring case. |
 | `--stems <TRACK=PART>` | What each track plays: `a=` or `b=` with `full`, `vocals` or `instrumental`, separated by commas. A side left out takes the other part, so `a=vocals` plays the instrumental of B. Listing, a part for A ranks first the tracks whose stems go with it. |
 | `--limit <COUNT>` | How many ideas to list. Defaults to 10. |
+| `--shuffle <SEED>` | Shows the ideas in a new order from this seed, spread across the key shifts, as the **Shuffle** button does on the decks. 0, the default, keeps the ranked order. |
 | `--json` | Print JSON instead of text. |
 | `--key-notation <NOTATION>` | How keys are written. |
 

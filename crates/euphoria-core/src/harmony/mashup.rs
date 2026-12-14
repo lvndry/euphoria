@@ -645,6 +645,82 @@ where
     ranked
 }
 
+/// What an idea has to say for its order to be spread over the key shifts:
+/// the shift it asks for, in semitones.
+pub trait IdeaShift {
+    /// The key shift the idea asks for.
+    fn key_shift_semitones(&self) -> i8;
+}
+
+impl<Track> IdeaShift for MashupMatch<'_, Track> {
+    fn key_shift_semitones(&self) -> i8 {
+        self.key.shift_semitones
+    }
+}
+
+/// The furthest key shift the idea order spreads over, in semitones: the
+/// bucket of a shift further out is that of this many.
+const SHUFFLE_SHIFT_BUCKETS: i8 = 2;
+
+/// The next value of a splitmix64 generator: a small mixing function that
+/// turns a counter into a well spread number.
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mixed = *state;
+    let mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    mixed ^ (mixed >> 31)
+}
+
+/// The seed to shuffle the ideas with after `seed`: one step of the same
+/// generator the shuffle draws its order from, so a front end can ask for a
+/// new order without a clock.
+pub fn next_idea_seed(seed: u64) -> u64 {
+    let mut state = seed;
+    splitmix64(&mut state)
+}
+
+/// Shuffles `ideas` into a new order from `seed`, keeping the ranked order
+/// when `seed` is 0.
+///
+/// The ideas are split into buckets by the key shift they ask for, none,
+/// one or two semitones, and a shift further out counts as two. The ideas
+/// inside a bucket are shuffled, and the buckets are then emptied one idea
+/// each in turn, the smallest shift first, so a shuffle spreads the shifts
+/// evenly instead of clustering them. The same seed always gives the same
+/// order, and no idea is lost or kept twice.
+pub fn shuffle_ideas<Match: IdeaShift>(ideas: &mut Vec<Match>, seed: u64) {
+    if seed == 0 {
+        return;
+    }
+    let buckets_limit = SHUFFLE_SHIFT_BUCKETS as usize;
+    let mut buckets: Vec<Vec<Match>> = (0..=buckets_limit).map(|_| Vec::new()).collect();
+    for idea in std::mem::take(ideas) {
+        let shift = idea.key_shift_semitones().unsigned_abs();
+        let bucket = (shift as usize).min(buckets_limit);
+        buckets[bucket].push(idea);
+    }
+    let mut state = seed;
+    for bucket in &mut buckets {
+        for position in (1..bucket.len()).rev() {
+            let chosen = (splitmix64(&mut state) % (position as u64 + 1)) as usize;
+            bucket.swap(position, chosen);
+        }
+    }
+    let mut shuffled = Vec::with_capacity(buckets.iter().map(Vec::len).sum());
+    let mut left = buckets.len();
+    while left > 0 {
+        left = 0;
+        for bucket in &mut buckets {
+            if let Some(idea) = bucket.pop() {
+                shuffled.push(idea);
+                left += 1;
+            }
+        }
+    }
+    *ideas = shuffled;
+}
+
 /// The best fit of `candidate` to `reference` within the shifts allowed:
 /// the smoothest relation for the least shift, no shift and downward shifts
 /// first among equals.
@@ -858,6 +934,103 @@ mod tests {
             bass: presence(0.2, 0.9, 0),
             other: presence(0.2, 0.9, other_band),
             vocals,
+        }
+    }
+
+    /// One idea for the track at `track`, asking for `shift` semitones,
+    /// costing `cost` so the order is the one given.
+    fn idea(shift: i8, cost: usize) -> MashupMatch<'static, Separated> {
+        let candidate: &'static Separated = Box::leak(Box::new(track("8A", 124.0)));
+        let key: Key = "8A".parse().unwrap();
+        MashupMatch {
+            track: candidate,
+            key: KeyFit {
+                key,
+                shift_semitones: shift,
+                shifted_key: key.transposed(shift),
+                relation: Relation::Same,
+            },
+            tempo: TempoFit {
+                difference_percent: 0.0,
+                scaling: TempoScaling::Direct,
+            },
+            energy: None,
+            energy_difference: None,
+            layering: None,
+            cost: cost as f32,
+        }
+    }
+
+    /// Twelve ideas asking for none, one and two semitones, four each, in a
+    /// known order.
+    fn spread() -> Vec<MashupMatch<'static, Separated>> {
+        let shifts = [0_i8, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
+        shifts
+            .into_iter()
+            .enumerate()
+            .map(|(position, shift)| idea(shift, position))
+            .collect()
+    }
+
+    fn spread_shifts(ideas: &[MashupMatch<'_, Separated>]) -> Vec<i8> {
+        ideas
+            .iter()
+            .map(|found| found.key.shift_semitones)
+            .collect()
+    }
+
+    /// Which ideas came in what order, by the cost they were ranked with.
+    fn spread_order(ideas: &[MashupMatch<'_, Separated>]) -> Vec<usize> {
+        ideas.iter().map(|found| found.cost as usize).collect()
+    }
+
+    #[test]
+    fn no_seed_leaves_the_ranked_order_alone() {
+        let mut ideas = spread();
+        let ranked = spread_shifts(&ideas);
+        shuffle_ideas(&mut ideas, 0);
+        assert_eq!(spread_shifts(&ideas), ranked);
+    }
+
+    #[test]
+    fn the_same_seed_always_gives_the_same_order() {
+        let mut first = spread();
+        let mut second = spread();
+        shuffle_ideas(&mut first, 7);
+        shuffle_ideas(&mut second, 7);
+        assert_eq!(spread_shifts(&first), spread_shifts(&second));
+    }
+
+    #[test]
+    fn another_seed_orders_the_ideas_differently() {
+        let mut first = spread();
+        let mut second = spread();
+        shuffle_ideas(&mut first, 1);
+        shuffle_ideas(&mut second, 99);
+        assert_ne!(spread_order(&first), spread_order(&second));
+    }
+
+    #[test]
+    fn a_shuffle_keeps_every_idea_and_spreads_the_shifts_evenly() {
+        let mut ideas = spread();
+        let mut every = spread_shifts(&ideas);
+        every.sort();
+        shuffle_ideas(&mut ideas, 5);
+        let shuffled = spread_shifts(&ideas);
+        let mut sorted = shuffled.clone();
+        sorted.sort();
+        assert_eq!(sorted, every, "the same ideas, in another order");
+        assert_eq!(
+            shuffled[0..3],
+            [0, 1, 2],
+            "the smallest shift of each idea goes first: {shuffled:?}"
+        );
+        for shift in [0_i8, 1, 2] {
+            assert_eq!(
+                shuffled.iter().filter(|found| **found == shift).count(),
+                4,
+                "every idea is kept"
+            );
         }
     }
 

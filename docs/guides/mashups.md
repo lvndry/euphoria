@@ -41,11 +41,19 @@ When you set deck A to **Vocals** or **Instrumental** yourself, the ideas whose 
 
 Click an idea to put it on deck B, or use the arrows **‹** and **›** beside the count to step through them. Deck B gets the shift the idea asks for, and when both tracks have stems, deck B plays only the part the idea uses (its vocals, or its instrumental) and deck A the other part. **Play both** starts both decks with deck B's downbeats on deck A's. Sync to A stays on, so deck B plays at deck A's tempo.
 
+## Shuffle the ideas
+
+**Shuffle**, beside the idea count and the arrows, shows the ideas in a new order, spread across the key shifts: the ideas are split into the shifts they ask for (none, one or two semitones), shuffled within each, and then one idea of each shift is listed in turn, smallest shift first, so the shifts never cluster. Press it again for another order. A new track on deck A goes back to the ranked order.
+
 ## Adjust each deck
 
 Under each deck, **Key** with **−** and **+** shifts that deck by a semitone at a time, up to 6 either way, and shows the key it is shifted to. When the track has stems, **Full**, **Vocals** and **Instrumental** choose what the deck plays, and a fader for each of **Drums**, **Bass**, **Other** and **Vocals** sets its level.
 
 **Vocals** on one deck switches the other deck to **Instrumental**, and **Instrumental** switches it to **Vocals**, so the two parts always fit together. A deck you set yourself, with these buttons or a stem fader, is never switched for you until a new track goes on it: choose **Full** on deck B after A switched it, and B stays whole when you change A again. Shifting deck A finds ideas again for its new key. Shifts and stem levels change at once while the deck plays; switching between **Full** and stems opens the deck again where it is, in time with the other deck.
+
+## Save a mashup
+
+**Save mashup** keeps the pair on the decks as a favorite: both tracks, each deck's key shift, its stem levels, and where each deck starts, the downbeat at or before where it is, the same as **Export mashup…** uses. The Favorites section of the table lists saved mashups in their own **Mashups** section. Click one to open the decks in mashup mode with both tracks, shifts, stems and positions restored. Right click a row to delete it or edit its note.
 
 ## Export the mashup
 
