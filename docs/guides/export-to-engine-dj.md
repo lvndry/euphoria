@@ -77,6 +77,7 @@ From libdjinterop's `include/djinterop/engine/engine_schema.hpp`. Whether Engine
 | `--beat-grid` | Write each track's beat grid, except grids rated low confidence. |
 | `--cues` | Write cues where each track's sections start, as hot cues 1 to 8. Needs `--beat-grid`. |
 | `--cue-colors <COLOURS>` | `energy` (the default) colours each cue analysis placed by the energy of its section, from blue for calm to red for intense; `fixed` keeps Engine DJ's pad colours. Your own cues keep their pad colour either way. See [energy of each cue](../concepts/accuracy.md#energy-of-each-cue). |
+| `--replace-cues` | Euphoria's hot cues replace the hot cues a track already has in Engine DJ. Needs `--cues`. The backup copy of the library keeps the old cues. |
 | `--dry-run` | Check the library and say what would change, writing nothing. |
 
 ## Where the library is
@@ -98,7 +99,7 @@ A track is found by the path Engine DJ stores for it, relative to the `Engine Li
 ## What is kept
 
 - Every other track, and everything else in the tracks it changes: playlists, history, loops, waveforms, play counts, ratings.
-- Your own hot cues: a track with a hot cue in Engine DJ gets no cues from Euphoria.
+- Your own hot cues: a track with a hot cue in Engine DJ gets no cues from Euphoria, unless `--replace-cues` is given. Replacing removes the hot cues you set in Engine DJ; the backup copy of the library keeps them, so put it back if you want them.
 
 ## Undo
 

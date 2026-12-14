@@ -454,6 +454,61 @@ fn a_track_with_its_own_hot_cues_keeps_them() {
 }
 
 #[test]
+fn a_track_with_its_own_hot_cues_gets_them_replaced_when_asked() {
+    for (schema_file, _) in SCHEMAS {
+        let library = Library::new(schema_file);
+        let track_id = library.add_track("a.mp3", true);
+        let mut own = empty_quick_cues();
+        own.cues[0] = QuickCue {
+            label: "Mine".to_string(),
+            sample_offset: SAMPLE_RATE,
+            colour: [0xFF, 0xF4, 0xD3, 0x38],
+        };
+        library
+            .connection()
+            .execute(
+                "UPDATE PerformanceData SET quickCues = ?1 WHERE trackId = ?2",
+                params![compress(&own.encode()), track_id],
+            )
+            .expect("the cues are set");
+        let tracks = [exported_track(library.track_path("a.mp3"))];
+        let options = EngineOptions {
+            replace_cues: true,
+            ..EngineOptions::default()
+        };
+
+        let update = update_library(
+            &library.database,
+            &library.backup("backup"),
+            &entries(&tracks),
+            &options,
+        )
+        .expect("the update");
+
+        assert!(update.kept_own_cues.is_empty(), "{schema_file}");
+        assert_eq!(
+            update.replaced_own_cues,
+            vec![tracks[0].path.clone()],
+            "{schema_file}"
+        );
+        let quick_cues = decoded(library.blob(track_id, "quickCues"), QuickCues::decode);
+        assert!(
+            quick_cues.cues.iter().all(|cue| cue.label != "Mine"),
+            "{schema_file}"
+        );
+        assert_eq!(
+            quick_cues.cues[1],
+            QuickCue {
+                label: "Drop".to_string(),
+                sample_offset: 30.0 * SAMPLE_RATE,
+                colour: [0xFF, 0xEF, 0x81, 0x30],
+            },
+            "{schema_file}: Euphoria's hot cue is placed on pad 2"
+        );
+    }
+}
+
+#[test]
 fn other_tracks_and_unknown_tracks() {
     for (schema_file, _) in SCHEMAS {
         let library = Library::new(schema_file);

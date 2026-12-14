@@ -137,6 +137,10 @@ pub struct RekordboxArguments {
     /// file on this computer, so they cannot be recognised and protected.
     #[arg(long, requires = "collection")]
     allow_unmatched_cued_tracks: bool,
+    /// Keep the tracks that already have cues in the collection in the
+    /// file, so that importing it replaces their cues. Needs --cues.
+    #[arg(long, requires = "cues")]
+    replace_cues: bool,
     #[command(flatten)]
     analysis: AnalysisOptions,
 }
@@ -185,6 +189,10 @@ pub struct TraktorArguments {
     /// file on this computer, so they cannot be recognised and protected.
     #[arg(long, requires = "collection")]
     allow_unmatched_cued_tracks: bool,
+    /// Keep the tracks that already have cues in the collection in the
+    /// file, so that importing it replaces their cues. Needs --cues.
+    #[arg(long, requires = "cues")]
+    replace_cues: bool,
     /// The name of the Mac volume your system is on, which Traktor writes
     /// in front of every path outside /Volumes. Found by itself; give it
     /// only when the export is for another computer.
@@ -236,6 +244,10 @@ pub struct EngineArguments {
         requires = "cues"
     )]
     cue_colors: CueColorsChoice,
+    /// Euphoria's hot cues replace the hot cues a track already has in
+    /// Engine DJ. Needs --cues.
+    #[arg(long, requires = "cues")]
+    replace_cues: bool,
     /// Check the library and show what would change, writing nothing.
     #[arg(long)]
     dry_run: bool,
@@ -355,6 +367,10 @@ pub struct VirtualDjArguments {
         requires = "cues"
     )]
     cue_colors: CueColorsChoice,
+    /// Euphoria's hot cues replace the cues a song already has in
+    /// VirtualDJ. Needs --cues.
+    #[arg(long, requires = "cues")]
+    replace_cues: bool,
     /// Show what would change and write nothing.
     #[arg(long)]
     dry_run: bool,
@@ -453,12 +469,16 @@ struct ExportRequest<'arguments> {
     /// collections of the program on this computer.
     protected_collections: Vec<PathBuf>,
     allow_unmatched_cued_tracks: bool,
+    /// Whether the cues of the tracks that already have them in the
+    /// program are replaced instead of kept.
+    replace_cues: bool,
     analysis: &'arguments AnalysisOptions,
 }
 
 fn export_to_rekordbox(arguments: &RekordboxArguments) -> Result<ExitCode> {
     let options = ExportOptions {
         key_notation: arguments.key_notation.into(),
+        replace_cues: arguments.replace_cues,
     };
     export_library(
         &ExportRequest {
@@ -475,6 +495,7 @@ fn export_to_rekordbox(arguments: &RekordboxArguments) -> Result<ExitCode> {
             import_grids: true,
             protected_collections: Vec::new(),
             allow_unmatched_cued_tracks: arguments.allow_unmatched_cued_tracks,
+            replace_cues: arguments.replace_cues,
             analysis: &arguments.analysis,
         },
         collection::tracks_with_cues,
@@ -491,6 +512,7 @@ fn export_to_traktor(arguments: &TraktorArguments) -> Result<ExitCode> {
         key_notation: arguments.key_notation.into(),
         startup_volume: startup_volume.clone(),
         modified: ModifiedTime::now(),
+        replace_cues: arguments.replace_cues,
     };
     export_library(
         &ExportRequest {
@@ -507,6 +529,7 @@ fn export_to_traktor(arguments: &TraktorArguments) -> Result<ExitCode> {
             import_grids: false,
             protected_collections: traktor_collection::installed_collections(),
             allow_unmatched_cued_tracks: arguments.allow_unmatched_cued_tracks,
+            replace_cues: arguments.replace_cues,
             analysis: &arguments.analysis,
         },
         |collection| traktor_collection::tracks_with_cues(collection, &startup_volume),
@@ -548,7 +571,8 @@ fn export_library(
     let cued_tracks = match request.collection.filter(|_| request.cues) {
         Some(collection) => {
             let cued_tracks = read_cued_tracks(collection)?;
-            if !cued_tracks.unmatched.is_empty() && !request.allow_unmatched_cued_tracks {
+            let protects_cues = !request.replace_cues && !request.allow_unmatched_cued_tracks;
+            if !cued_tracks.unmatched.is_empty() && protects_cues {
                 bail!(
                     "{}",
                     unmatched_cued_tracks_message(&cued_tracks.unmatched, collection, program)
@@ -640,8 +664,14 @@ fn export_library(
         },
     );
     // A track that has cues of its own is left out of the file, so that no
-    // import of the file can change them.
-    let left_out = checks::leave_out(&mut library, already_cued);
+    // import of the file can change them, or kept when the cues are to be
+    // replaced.
+    let cued_paths = checks::split_cued_tracks(&mut library, already_cued, request.replace_cues);
+    let left_out = if request.replace_cues {
+        0
+    } else {
+        cued_paths.len()
+    };
 
     // The file is written before anything is reported, so that a reader of
     // standard error that goes away cannot stop the export.
@@ -703,7 +733,10 @@ fn export_library(
         if left_out > 0 {
             output::write_left_out_for_cues(&mut standard_error, left_out, program)?;
         }
-        if !cued_tracks.unmatched.is_empty() {
+        if request.replace_cues && !cued_paths.is_empty() {
+            output::write_replaced_cues(&mut standard_error, cued_paths.len(), program)?;
+        }
+        if !cued_tracks.unmatched.is_empty() && !request.replace_cues {
             output::write_unmatched_cued_tracks(
                 &mut standard_error,
                 &cued_tracks.unmatched,
@@ -818,6 +851,7 @@ fn export_to_virtualdj(arguments: &VirtualDjArguments) -> Result<ExitCode> {
     let options = VirtualDjOptions {
         label: arguments.label.into(),
         label_notation: arguments.key_notation.into(),
+        replace_cues: arguments.replace_cues,
     };
 
     let now = ModifiedTime::now();
@@ -928,6 +962,18 @@ fn export_to_virtualdj(arguments: &VirtualDjArguments) -> Result<ExitCode> {
                 standard_error,
                 "Kept the cues of {} that have cues in VirtualDJ.",
                 output::counted(merge.kept_own_cues.len(), "song", "songs")
+            )?;
+        }
+        if !merge.replaced_own_cues.is_empty() {
+            writeln!(
+                standard_error,
+                "Replaced the cues of {} that already {} cues in VirtualDJ.",
+                output::counted(merge.replaced_own_cues.len(), "song", "songs"),
+                if merge.replaced_own_cues.len() == 1 {
+                    "has"
+                } else {
+                    "have"
+                },
             )?;
         }
         if merge.cues_without_pad > 0 {
@@ -1057,6 +1103,7 @@ fn export_to_engine(arguments: &EngineArguments) -> Result<ExitCode> {
     let options = EngineOptions {
         label: arguments.label.into(),
         label_notation: arguments.key_notation.into(),
+        replace_cues: arguments.replace_cues,
     };
     let now = ModifiedTime::now();
     let backup = program_files::engine_backup_path(&library, now);
@@ -1182,6 +1229,18 @@ fn export_to_engine(arguments: &EngineArguments) -> Result<ExitCode> {
                 standard_error,
                 "Kept the hot cues of {} that have hot cues in Engine DJ.",
                 output::counted(update.kept_own_cues.len(), "track", "tracks")
+            )?;
+        }
+        if !update.replaced_own_cues.is_empty() {
+            writeln!(
+                standard_error,
+                "Replaced the hot cues of {} that already {} hot cues in Engine DJ.",
+                output::counted(update.replaced_own_cues.len(), "track", "tracks"),
+                if update.replaced_own_cues.len() == 1 {
+                    "has"
+                } else {
+                    "have"
+                },
             )?;
         }
         if update.cues_left_out > 0 {

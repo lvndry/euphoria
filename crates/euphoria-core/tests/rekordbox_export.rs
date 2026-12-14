@@ -438,7 +438,13 @@ fn key_notation_chooses_the_tonality_text() {
             (KeyNotation::Camelot, camelot),
             (KeyNotation::Musical, musical),
         ] {
-            let xml = export_with(&library, &ExportOptions { key_notation });
+            let xml = export_with(
+                &library,
+                &ExportOptions {
+                    key_notation,
+                    replace_cues: false,
+                },
+            );
             let document = roxmltree::Document::parse(&xml).expect("the export is well formed");
             assert_eq!(
                 collection_tracks(&document)[0].attribute("Tonality"),
@@ -469,6 +475,7 @@ fn open_key_notation_writes_the_open_key_code() {
             &library,
             &ExportOptions {
                 key_notation: KeyNotation::OpenKey,
+                replace_cues: false,
             },
         );
         let document = roxmltree::Document::parse(&xml).expect("the export is well formed");

@@ -1706,6 +1706,8 @@ fn cued_tracks_that_match_no_file_stop_the_export_unless_allowed() {
 
     let refused = export(&refused_file, &[]);
     let allowed = export(&allowed_file, &["--allow-unmatched-cued-tracks"]);
+    let replacing_file = output.join("replacing.xml");
+    let replacing = export(&replacing_file, &["--replace-cues"]);
 
     assert_eq!(refused.status.code(), Some(1));
     let message = standard_error(&refused);
@@ -1739,6 +1741,60 @@ fn cued_tracks_that_match_no_file_stop_the_export_unless_allowed() {
         "  Elsewhere by Someone at file://localhost/C:/Music/elsewhere.mp3"
     );
     assert!(!exported_cues(&allowed_file).is_empty());
+
+    assert_success(&replacing);
+    let message = standard_error(&replacing);
+    assert!(!message.contains("Not protected"), "{message}");
+    assert!(!exported_cues(&replacing_file).is_empty());
+}
+
+#[test]
+fn replace_cues_keeps_cued_tracks_in_the_file_and_says_so() {
+    let euphoria = Euphoria::new();
+    let music_folder = TemporaryFolder::new();
+    let track = resolved(music_folder.path()).join("kicks.wav");
+    write_kick_track(&track, 120.0, 0.25);
+    let output_folder = TemporaryFolder::new();
+    let output = resolved(output_folder.path());
+    let collection = output.join("collection.xml");
+    let location = format!("{LOCATION_PREFIX}{}", rekordbox_location(&track));
+    let contents = format!(
+        "<DJ_PLAYLISTS Version=\"1.0.0\"><COLLECTION Entries=\"1\">\
+         <TRACK TrackID=\"1\" Name=\"Mine\" Location=\"{location}\">\
+         <POSITION_MARK Name=\"\" Type=\"0\" Start=\"1.0\" Num=\"0\"/></TRACK>\
+         </COLLECTION></DJ_PLAYLISTS>"
+    );
+    std::fs::write(&collection, contents).expect("the collection is written");
+    let file = output.join("export.xml");
+
+    let replaced = euphoria.run(&[
+        "export",
+        "rekordbox",
+        text(&track),
+        "-o",
+        text(&file),
+        "--beat-grid",
+        "--cues",
+        "--collection",
+        text(&collection),
+        "--replace-cues",
+    ]);
+
+    assert_success(&replaced);
+    let errors = standard_error(&replaced);
+    assert!(
+        errors.contains(
+            "Replaced the cues of 1 track that already has cues in your rekordbox collection"
+        ),
+        "{errors}"
+    );
+    assert!(!errors.contains("Left out"), "{errors}");
+    let document = std::fs::read_to_string(&file).expect("the export is read");
+    assert!(
+        document.contains("kicks.wav"),
+        "the cued track stays in the file: {document}"
+    );
+    assert!(!exported_cues(&file).is_empty(), "it keeps Euphoria's cues");
 }
 
 #[test]

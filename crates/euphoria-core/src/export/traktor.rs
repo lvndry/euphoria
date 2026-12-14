@@ -137,6 +137,12 @@ pub struct TraktorOptions {
     pub startup_volume: String,
     /// The time written as each entry's last change.
     pub modified: ModifiedTime,
+    /// Keep the tracks that already have cues in the user's collection in
+    /// the export, so that importing it replaces their cues. Off leaves
+    /// them out, so that the import cannot change them. This changes
+    /// nothing in the file itself, which always holds every entry it is
+    /// given: it is the caller that decides which entries go in.
+    pub replace_cues: bool,
 }
 
 impl Default for TraktorOptions {
@@ -145,6 +151,7 @@ impl Default for TraktorOptions {
             key_notation: KeyNotation::default(),
             startup_volume: DEFAULT_STARTUP_VOLUME.to_string(),
             modified: ModifiedTime::now(),
+            replace_cues: false,
         }
     }
 }

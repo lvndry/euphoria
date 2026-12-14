@@ -63,6 +63,12 @@ pub enum KeyNotation {
 pub struct ExportOptions {
     /// The spelling of keys.
     pub key_notation: KeyNotation,
+    /// Keep the tracks that already have cues in the user's collection in
+    /// the export, so that importing it replaces their cues. Off leaves
+    /// them out, so that the import cannot change them. This changes
+    /// nothing in the document itself, which always holds every track it
+    /// is given: it is the caller that decides which tracks go in.
+    pub replace_cues: bool,
 }
 
 /// Everything written to one rekordbox XML file.
