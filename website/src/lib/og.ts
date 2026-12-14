@@ -119,7 +119,7 @@ export function renderOgImage(title: string, line: string, spec: OgArt): Buffer 
   ${titleText}
   ${lineText}
   <text x="72" y="566" font-family="Instrument Sans" font-weight="600" font-size="22" fill="${INK}">lvndry.github.io/euphoria</text>
-  <text x="350" y="566" font-family="Instrument Sans" font-size="22" fill="${FAINT}">Free · Open source · Offline</text>
+  <text x="350" y="566" font-family="Instrument Sans" font-size="22" fill="${FAINT}">Free · Open source</text>
   ${art(spec)}
 </svg>`;
   const resvg = new Resvg(svg, { fitTo: { mode: "width", value: WIDTH }, font: { fontFiles: FONT_FILES, loadSystemFonts: false, defaultFontFamily: "Instrument Sans" } });
