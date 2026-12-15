@@ -5,7 +5,7 @@
 //! and the tracks that layer over deck A's, with why, arrows to step through
 //! them, and the export.
 
-use euphoria_core::harmony::{MashupReason, StemPart};
+use euphoria_core::harmony::{BarState, MashupReason, StemPart};
 use euphoria_core::stems::Stem;
 use gpui::component::tooltip::Tooltip;
 use gpui::prelude::*;
@@ -415,4 +415,152 @@ pub(crate) fn ideas(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Div
                     .child(text)
             })),
     )
+    .child(lineups(app, cx))
 }
+
+/// The line under the ideas: where the vocal track of the pair starts
+/// over the other, ranked, with a row of bars showing who sings in each
+/// bar of the shown lineup. A click on a lineup moves both decks there,
+/// and the export renders from there.
+pub(crate) fn lineups(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Div {
+    let palette = app.theme.palette;
+    let mut root = div()
+        .flex()
+        .flex_col()
+        .gap(GAP_TIGHT)
+        .child(section_label("Line up the vocal", &palette));
+    let (a_loaded, b_loaded) = (
+        app.decks.view(DeckId::A).track_index.is_some(),
+        app.decks.view(DeckId::B).track_index.is_some(),
+    );
+    let stems_missing = DeckId::BOTH
+        .into_iter()
+        .filter(|deck| app.decks.view(*deck).track_index.is_some())
+        .any(|deck| app.decks.view(deck).stem_files.is_none());
+
+    if !a_loaded && !b_loaded {
+        root = root.child(
+            div()
+                .text_size(SMALL_TEXT_SIZE)
+                .text_color(palette.text_tertiary)
+                .child("Load a track on both decks to see where they line up."),
+        );
+        return root;
+    }
+    if stems_missing {
+        return root.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(GAP_SMALL)
+                .child(
+                    div()
+                        .text_size(SMALL_TEXT_SIZE)
+                        .text_color(palette.text_tertiary)
+                        .child("Separate the stems of both tracks to see where they line up."),
+                )
+                .child(
+                    secondary_button("Separate stems", &palette)
+                        .id("mashup-separate-stems")
+                        .on_click(cx.listener(|this, _, _, cx| this.request_lineup_stems(cx)))
+                        .test_support(),
+                ),
+        );
+    }
+    let chosen = app.decks.selected_lineup;
+    let rows = app
+        .decks
+        .lineups
+        .iter()
+        .enumerate()
+        .map(|(position, lineup)| {
+            let is_chosen = chosen == Some(position);
+            let clash_colour = if lineup.clash_bars == 0 {
+                palette.accent
+            } else {
+                palette.danger
+            };
+            let detail: SharedString = euphoria_core::harmony::lineup_line(lineup).into();
+            div()
+                .id(("mashup-lineup", position))
+                .flex()
+                .items_center()
+                .gap(GAP_SMALL)
+                .py(px(4.0))
+                .px(px(6.0))
+                .rounded(RADIUS_SMALL)
+                .cursor_pointer()
+                .when(is_chosen, |row| row.bg(palette.raised))
+                .hover(move |style| style.bg(palette.raised))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(SMALL_TEXT_SIZE)
+                        .text_color(palette.text_secondary)
+                        .child(detail.clone()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(SMALL_TEXT_SIZE)
+                        .text_color(clash_colour)
+                        .child(clash_words(lineup.clash_bars)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_mashup_lineup(position, cx);
+                }))
+                .test_support()
+                .into_any_element()
+        });
+    root = root.children(rows.collect::<Vec<AnyElement>>());
+    root = root.child(clash_row(app));
+    root
+}
+
+fn clash_words(clash_bars: usize) -> SharedString {
+    match clash_bars {
+        0 => "no clash".into(),
+        1 => "1 bar clash".into(),
+        _ => format!("{clash_bars} bars clash").into(),
+    }
+}
+
+/// One thin row of bar cells across the overlap of the shown lineup,
+/// coloured per who sings.
+fn clash_row(app: &EuphoriaApp) -> AnyElement {
+    let palette = app.theme.palette;
+    let Some(states) = app.mashup_clash_timeline() else {
+        return div().into_any_element();
+    };
+    let cells = states.iter().enumerate().map(|(offset, state)| {
+        let colour = match state {
+            BarState::Both => palette.danger,
+            BarState::VocalSings => palette.accent.opacity(0.55),
+            BarState::InstrumentalSings => crate::views::planner::amber(),
+            BarState::Neither => palette.text_tertiary.opacity(0.14),
+        };
+        let tip = format!("Bar {}: {state}", offset + 1);
+        div()
+            .id(("mashup-clash-cell", offset))
+            .flex_1()
+            .h_full()
+            .rounded(RADIUS_SMALL)
+            .bg(colour)
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .test_support()
+    });
+    div()
+        .id("mashup-clash-row")
+        .flex()
+        .w_full()
+        .h(px(CLASH_ROW_HEIGHT))
+        .gap(GAP_TIGHT)
+        .children(cells)
+        .test_support()
+        .into_any_element()
+}
+
+/// The height of the clash row.
+const CLASH_ROW_HEIGHT: f32 = 10.0;
