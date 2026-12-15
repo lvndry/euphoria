@@ -323,6 +323,9 @@ pub(crate) struct EuphoriaApp {
     pub(crate) cue_name_input: Entity<InputState>,
     /// The focus view that gives one track the whole window.
     pub(crate) focus: crate::focus::FocusView,
+    /// The correction the selected track had before its last grid edit,
+    /// which the toast's Undo puts back.
+    pub(crate) grid_undo: Option<(PathBuf, euphoria_core::Correction)>,
     /// The plans of the selected track into the tracks it mixes into.
     pub(crate) planner: crate::transition_plan::Planner,
     pub(crate) voice: Option<ActiveVoice>,
@@ -681,6 +684,7 @@ impl EuphoriaApp {
             separation_fill: crate::separation_fill::SeparationFill::default(),
             decks: crate::decks::Decks::with_filter(settings.suggestion_filter.clone()),
             focus: crate::focus::FocusView::new(settings.focus_lanes),
+            grid_undo: None,
             planner: crate::transition_plan::Planner::default(),
             set_builder: crate::set_builder::SetBuilder::default(),
             filter_window_input,

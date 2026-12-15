@@ -142,6 +142,11 @@ fn a_correction_beats_the_rekordbox_grid_which_beats_the_detected_one() {
 
     assert_eq!(choose_grid(&tempo_set, Some(&usable)), GridChoice::User);
     assert_eq!(choose_grid(&tempo_set, None), GridChoice::User);
+    let grid_set = Correction::of_grid(euphoria_core::GridCorrection {
+        first_downbeat_seconds: 0.25,
+        bpm: 124.0,
+    });
+    assert_eq!(choose_grid(&grid_set, Some(&usable)), GridChoice::User);
     assert_eq!(
         choose_grid(&key_set, Some(&usable)).source(),
         GridSource::Rekordbox

@@ -423,6 +423,9 @@ pub(crate) struct FocusView {
     pub(crate) loop_drag: Option<LoopDrag>,
     /// The loop as it is being drawn or moved, before the button comes up.
     pub(crate) drawn_loop: Option<(f64, f64)>,
+    /// True while the header shows the grid controls instead of the Edit
+    /// grid button.
+    pub(crate) is_editing_grid: bool,
     stems: HashMap<PathBuf, StemsLane>,
     checking_stems: HashSet<PathBuf>,
 }
@@ -448,6 +451,7 @@ impl FocusView {
             active_loop: None,
             loop_drag: None,
             drawn_loop: None,
+            is_editing_grid: false,
             stems: HashMap::new(),
             checking_stems: HashSet::new(),
         }

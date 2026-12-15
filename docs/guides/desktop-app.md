@@ -514,7 +514,7 @@ The focus view gives the selected track the whole window: its lanes on one time 
 
 **Open it** with the **Focus** button at the top of the inspector, or with **Enter** on a row (a double-click on a row plays it instead; the F key already stars a track, so it is not used). **Esc** or the **Library** button goes back to the library with the same track selected.
 
-The header shows the title, artist, length, format and sound quality, with chips for the key (code and name), the tempo and the energy. A **Grid** chip appears only when the grid needs a look: **none** for a track without a beat grid, or **edited** when you set the tempo yourself. A detected grid is fine, so it shows nothing.
+The header shows the title, artist, length, format and sound quality, with chips for the key (code and name), the tempo and the energy. A **Grid** chip appears only when the grid needs a look: **none** for a track without a beat grid, **edited** when you set the tempo yourself, or **set by you** when you fixed the grid with the [grid controls](#fix-the-beat-grid). A detected grid is fine, so it shows nothing.
 
 **The timeline** stacks these lanes, top to bottom:
 
@@ -529,6 +529,20 @@ The header shows the title, artist, length, format and sound quality, with chips
 Every lane shares one playhead and one cursor. Point anywhere over the lanes and a single vertical line runs through all of them, with a line under them such as "2:51 · Breakdown · Energy 3 · no vocals · bass out", built from the lanes that have data. The **Layers** menu shows or hides each lane, and the choice is kept in `settings.json`.
 
 **Mixes into**, bottom left, lists the same tracks as **Mixes well with** in the inspector, in the same order with starred transitions first, and follows the same filter. Each row is 32 px high and has a star, the key, the title with the transition note or the artist after a dot, the tempo change with a **Tempo** chip, and the key relation in a column of its own, for example **One step on the wheel** or **Wheel diagonal** (point at it for "One step and a major/minor switch"), or **Your mix** for a transition you starred whose keys do not mix by the rules. The chip reads **Easy** for a change under 3 percent, **Pitch move** from 3 to 6 percent and **Big jump** over 6 percent, in a success, neutral and warning colour, never error red. The **Vocals and bass overlap** column plans the transition from the selected track into each row: a strip of up to 16 cells for the best window, coloured by what the two tracks do together (fine, both basslines, both vocals, not known), and a verdict, **Clean**, **Vocals overlap**, **Bass overlap**, or **Stems needed** when the stems of either track are missing. The plans are worked out off the main thread, two at a time, for the rows in view and the picked one, and kept in memory for the session, so scrolling stays smooth. A row reads **Checking** while its plan is made, and is left blank when the pair cannot be planned; point at the row for the reason. Euphoria never separates stems for this. Click a row to pick it for the plan, double-click to focus on it.
+
+### Fix the beat grid
+
+When the analysis put the bars in the wrong place, **Edit grid** in the focus view header opens the grid controls, and **Done** folds them away again. The button shows for a track with a beat grid, detected or set by you:
+
+- **Downbeat here** moves the grid so a bar starts at the playhead, keeping its tempo. Play or click to the first beat of a bar, then press it.
+- **◀ Beat** and **Beat ▶** move the start of every bar one beat back or forward, for a grid whose bars start a beat off.
+- **◀ 10 ms** and **10 ms ▶** nudge the grid a little earlier or later, for beats that are drawn just before or after the kick.
+- **½×** and **2×** count the grid at half or double the tempo, keeping the downbeat, for a track detected at the wrong tempo.
+- **Reset grid**, shown once the grid is yours, goes back to the analyzed grid.
+
+Each change shows a toast with **Undo**, which puts back the grid from before that change. The grid you set takes the place of the detected one everywhere: the waveforms, the metronome, loops, cue snapping, the decks and every export that writes a grid. Its tempo becomes the track's tempo, and a [tempo you set](#check-the-key-by-ear-and-correct-it) afterwards replaces the grid. Unlike a tempo you type, a grid you set keeps the automatic cues: each one moves to the same bar on the new grid, and one that would land past the end of the track is dropped. Cues you edited stay where you put them. The grid is kept in the [analysis cache](../reference/cli.md#corrections) with your other corrections, so it survives quitting, analyzing the track again and `euphoria cache clear`, and [`euphoria corrections export`](../reference/cli.md#euphoria-corrections-export) writes it as `corrected_grid`.
+
+**Keys:** **D** is Downbeat here, **[** and **]** move the bars one beat, and **,** and **.** nudge by 10 ms. They work in the focus view while no text field has the keyboard, with the controls open or folded.
 
 ### Loops
 
