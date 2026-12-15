@@ -67,6 +67,19 @@ actions!(
         HalveLoop,
         /// Doubles the loop playing in the focus view.
         DoubleLoop,
+        /// Puts a downbeat of the grid at the playhead in the focus view.
+        GridDownbeatHere,
+        /// Moves the bar start of the grid one beat back in the focus view.
+        GridBeatBack,
+        /// Moves the bar start of the grid one beat forward in the focus
+        /// view.
+        GridBeatForward,
+        /// Nudges the first downbeat of the grid 10 ms back in the focus
+        /// view.
+        GridNudgeBack,
+        /// Nudges the first downbeat of the grid 10 ms forward in the focus
+        /// view.
+        GridNudgeForward,
         /// Opens the set builder page.
         OpenSetBuilder,
         /// Builds the set on the set builder page.

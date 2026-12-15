@@ -90,7 +90,7 @@ use identity::FileStamp;
 /// One entry per schema version, each bringing a database from the version
 /// before it. `PRAGMA user_version` holds how many have been applied, so a
 /// schema change is a new entry at the end and never an edit to an old one.
-const MIGRATIONS: [&str; 18] = [
+const MIGRATIONS: [&str; 19] = [
     "
     CREATE TABLE analyses (
         content_hash     BLOB    NOT NULL PRIMARY KEY,
@@ -183,6 +183,10 @@ const MIGRATIONS: [&str; 18] = [
     "
     ALTER TABLE analyses ADD COLUMN tempo_half_evidence REAL;
     ALTER TABLE analyses ADD COLUMN tempo_double_evidence REAL;
+",
+    "
+    ALTER TABLE corrections ADD COLUMN grid_first_downbeat REAL;
+    ALTER TABLE corrections ADD COLUMN grid_bpm REAL;
 ",
 ];
 
@@ -1598,7 +1602,7 @@ mod tests {
         let cache = Cache::open(&database).unwrap();
 
         assert_eq!(schema_version(&cache.connection).unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 18);
+        assert_eq!(SCHEMA_VERSION, 19);
         let snapshot = cache.snapshot().unwrap();
         assert_eq!(
             snapshot.analyses.len(),
@@ -1652,6 +1656,33 @@ mod tests {
         assert_eq!(parse_pitch_class_profile("0.5 0.5"), None);
         assert_eq!(parse_pitch_class_profile(&["2"; 12].join(" ")), None);
         assert_eq!(parse_pitch_class_profile(&["x"; 12].join(" ")), None);
+    }
+
+    #[test]
+    fn a_version_18_database_gains_a_grid_correction_and_keeps_its_corrections() {
+        let folder = TemporaryFolder::new();
+        let database = folder.path().join("cache.sqlite3");
+        let connection = Connection::open(&database).unwrap();
+        for migration in &MIGRATIONS[..18] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection.pragma_update(None, "user_version", 18).unwrap();
+        connection
+            .execute(
+                "INSERT INTO corrections VALUES (?1, 'C major', 87.0, 0, 9, 0, 0)",
+                params![[7u8; 32]],
+            )
+            .unwrap();
+        drop(connection);
+
+        let cache = Cache::open(&database).unwrap();
+
+        assert_eq!(schema_version(&cache.connection).unwrap(), SCHEMA_VERSION);
+        assert_eq!(SCHEMA_VERSION, 19);
+        let stored = cache.stored_corrections().unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].correction.bpm, Some(87.0));
+        assert_eq!(stored[0].correction.grid, None);
     }
 
     #[test]
@@ -1709,7 +1740,7 @@ mod tests {
         let mut cache = Cache::open(&database).unwrap();
 
         assert_eq!(schema_version(&cache.connection).unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 18);
+        assert_eq!(SCHEMA_VERSION, 19);
         assert_ne!(ANALYZER_VERSION, version_7_analyzer);
         assert!(
             cache.snapshot().unwrap().analyses.is_empty(),
@@ -1763,7 +1794,7 @@ mod tests {
         let mut cache = Cache::open(&database).unwrap();
 
         assert_eq!(schema_version(&cache.connection).unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 18);
+        assert_eq!(SCHEMA_VERSION, 19);
         let snapshot = cache.snapshot().unwrap();
         assert_eq!(
             snapshot.analyses.len(),

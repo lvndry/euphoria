@@ -1,9 +1,10 @@
 // Copyright 2026 The Euphoria contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The keys, tempos and energies the user corrected, as JSON Lines for
-//! training and evaluating a key, tempo or energy model: one object per correction, each naming
-//! the content by its hash rather than by its file.
+//! The keys, tempos, beat grids and energies the user corrected, as JSON
+//! Lines for training and evaluating a key, tempo or energy model: one
+//! object per correction, each naming the content by its hash rather than
+//! by its file.
 
 use std::path::Path;
 
@@ -16,8 +17,8 @@ use crate::key::{Key, Mode};
 
 /// The version of the shape of each line. It goes up whenever the fields
 /// change; consumers should ignore fields they don't know. Version 2 added
-/// the corrected and detected energy.
-pub const CORRECTIONS_SCHEMA_VERSION: u32 = 2;
+/// the corrected and detected energy, and version 3 the corrected grid.
+pub const CORRECTIONS_SCHEMA_VERSION: u32 = 3;
 
 /// Whether each line names the file the correction was made on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,7 @@ struct CorrectionLine<'stored> {
     corrected_key: Option<KeyFields>,
     corrected_bpm: Option<f32>,
     corrected_energy: Option<u8>,
+    corrected_grid: Option<GridFields>,
     corrected_at: i64,
     detected_key: Option<KeyFields>,
     detected_bpm: Option<f32>,
@@ -45,6 +47,12 @@ struct CorrectionLine<'stored> {
     analyzed_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<Option<&'stored str>>,
+}
+
+#[derive(Serialize)]
+struct GridFields {
+    first_downbeat_seconds: f64,
+    bpm: f64,
 }
 
 #[derive(Serialize)]
@@ -86,8 +94,16 @@ pub fn render_corrections_jsonl(
             schema_version: CORRECTIONS_SCHEMA_VERSION,
             content_hash: stored.content_hash.to_hex(),
             corrected_key: stored.correction.key.map(KeyFields::from),
-            corrected_bpm: stored.correction.bpm,
+            corrected_bpm: stored
+                .correction
+                .grid
+                .map(|grid| grid.bpm as f32)
+                .or(stored.correction.bpm),
             corrected_energy: stored.correction.energy,
+            corrected_grid: stored.correction.grid.map(|grid| GridFields {
+                first_downbeat_seconds: grid.first_downbeat_seconds,
+                bpm: grid.bpm,
+            }),
             corrected_at: stored.corrected_at_seconds,
             detected_key: detected.and_then(|values| values.key).map(KeyFields::from),
             detected_bpm: detected.and_then(|values| values.bpm),
@@ -172,11 +188,12 @@ mod tests {
         assert_eq!(
             lines[0],
             serde_json::json!({
-                "schema_version": 2,
+                "schema_version": 3,
                 "content_hash": blake3::hash(b"audio").to_hex().to_string(),
                 "corrected_key": {"name": "E minor", "camelot": "9A", "tonic": 4, "mode": "minor"},
                 "corrected_bpm": 87.5,
                 "corrected_energy": 9,
+                "corrected_grid": null,
                 "corrected_at": 1_800_000_000,
                 "detected_key": {"name": "A minor", "camelot": "8A", "tonic": 9, "mode": "minor"},
                 "detected_bpm": 175.0,
@@ -185,6 +202,24 @@ mod tests {
                 "analyzed_at": 1_799_999_000,
             })
         );
+    }
+
+    #[test]
+    fn a_grid_correction_writes_its_downbeat_and_its_tempo() {
+        let stored = StoredCorrection {
+            correction: Correction::of_grid(crate::correction::GridCorrection {
+                first_downbeat_seconds: 0.25,
+                bpm: 124.0,
+            }),
+            ..key_and_tempo()
+        };
+        let line = &lines(&render_corrections_jsonl(&[stored], PathInclusion::Omit).unwrap())[0];
+        assert_eq!(
+            line["corrected_grid"],
+            serde_json::json!({"first_downbeat_seconds": 0.25, "bpm": 124.0})
+        );
+        assert_eq!(line["corrected_bpm"], 124.0);
+        assert_eq!(line["corrected_key"], serde_json::Value::Null);
     }
 
     #[test]

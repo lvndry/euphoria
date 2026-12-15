@@ -284,6 +284,9 @@ fn chip(label: &'static str, value: impl IntoElement, palette: &Palette) -> Div 
 /// What the Grid chip says, or nothing while the detected grid is fine: the
 /// chip appears only for a track without a grid or one whose tempo was set.
 fn grid_chip_text(track: &Track) -> Option<&'static str> {
+    if track.correction.grid.is_some() {
+        return Some("set by you");
+    }
     if track.beat_grid().is_none() && track.correction.bpm.is_none() {
         return Some("none");
     }
@@ -291,6 +294,157 @@ fn grid_chip_text(track: &Track) -> Option<&'static str> {
         GridSource::User => Some("edited"),
         GridSource::Detected | GridSource::Rekordbox => None,
     }
+}
+
+/// A small square button of the Grid control group.
+fn grid_button(
+    id: &'static str,
+    label: &'static str,
+    rule: &'static str,
+    palette: &Palette,
+    cx: &mut Context<'_, EuphoriaApp>,
+    press: impl Fn(&mut EuphoriaApp, &mut Context<'_, EuphoriaApp>) + Clone + 'static,
+) -> AnyElement {
+    let hover_background = palette.line;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(28.0))
+        .px(px(10.0))
+        .rounded(RADIUS_MEDIUM)
+        .border_1()
+        .border_color(palette.line)
+        .bg(palette.raised)
+        .text_size(SMALL_TEXT_SIZE)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_background))
+        .tooltip(move |window, cx| Tooltip::new(rule).build(window, cx))
+        .child(label)
+        .on_click(cx.listener(move |this, _, _, cx| press(this, cx)))
+        .test_support()
+        .into_any_element()
+}
+
+/// The Grid control group of the focus view: shown when the selected
+/// track is analyzed with a grid, a corrected or a detected one. It
+/// stays folded behind an Edit grid button until asked for, so the header
+/// keeps its height.
+fn grid_controls(
+    app: &EuphoriaApp,
+    palette: &Palette,
+    cx: &mut Context<'_, EuphoriaApp>,
+) -> Option<AnyElement> {
+    let track = app.selected_track()?;
+    crate::grid_editor::shown_grid(track)?;
+    if !app.focus.is_editing_grid {
+        return Some(grid_button(
+            "grid-edit",
+            "Edit grid",
+            "Move the downbeat, shift the bars or change the tempo of the grid",
+            palette,
+            cx,
+            |this, cx| {
+                this.focus.is_editing_grid = true;
+                cx.notify();
+            },
+        ));
+    }
+    let has_correction = track.correction.grid.is_some();
+    Some(
+        div()
+            .id("focus-grid-controls")
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(GAP_SMALL)
+            .test_support()
+            .child(
+                div()
+                    .text_size(LABEL_TEXT_SIZE)
+                    .text_color(palette.text_tertiary)
+                    .child("Grid"),
+            )
+            .child(grid_button(
+                "grid-downbeat-here",
+                "Downbeat here",
+                "Put a downbeat at the playhead (D)",
+                palette,
+                cx,
+                |this, cx| this.grid_downbeat_at_playhead(cx),
+            ))
+            .child(grid_button(
+                "grid-beat-back",
+                "\u{25c0} Beat",
+                "Move the bar start one beat back ([)",
+                palette,
+                cx,
+                |this, cx| this.grid_shift_beats(-1, cx),
+            ))
+            .child(grid_button(
+                "grid-beat-forward",
+                "Beat \u{25b6}",
+                "Move the bar start one beat forward (])",
+                palette,
+                cx,
+                |this, cx| this.grid_shift_beats(1, cx),
+            ))
+            .child(grid_button(
+                "grid-nudge-back",
+                "\u{25c0} 10 ms",
+                "Nudge the first downbeat 10 ms back (,)",
+                palette,
+                cx,
+                |this, cx| this.grid_nudge(-crate::grid_editor::NUDGE_MILLISECONDS, cx),
+            ))
+            .child(grid_button(
+                "grid-nudge-forward",
+                "10 ms \u{25b6}",
+                "Nudge the first downbeat 10 ms forward (.)",
+                palette,
+                cx,
+                |this, cx| this.grid_nudge(crate::grid_editor::NUDGE_MILLISECONDS, cx),
+            ))
+            .child(grid_button(
+                "grid-halve",
+                "\u{bd}\u{d7}",
+                "Count the grid at half the tempo",
+                palette,
+                cx,
+                |this, cx| this.grid_halve(cx),
+            ))
+            .child(grid_button(
+                "grid-double",
+                "2\u{d7}",
+                "Count the grid at double the tempo",
+                palette,
+                cx,
+                |this, cx| this.grid_double(cx),
+            ))
+            .children(has_correction.then(|| {
+                grid_button(
+                    "grid-reset",
+                    "Reset grid",
+                    "Go back to the analyzed grid",
+                    palette,
+                    cx,
+                    |this, cx| this.reset_grid(cx),
+                )
+            }))
+            .child(grid_button(
+                "grid-done",
+                "Done",
+                "Fold the grid controls away",
+                palette,
+                cx,
+                |this, cx| {
+                    this.focus.is_editing_grid = false;
+                    cx.notify();
+                },
+            ))
+            .into_any_element(),
+    )
 }
 
 fn header(track: &Track, app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Div {
@@ -404,6 +558,7 @@ fn header(track: &Track, app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -
                     .test_support()
                 })),
         )
+        .children(grid_controls(app, &palette, cx))
         .children(crate::views::tempo::tempo_control(app, &palette, cx))
         .children(crate::views::inspector::key_wheel_of(
             track,
