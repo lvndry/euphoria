@@ -30,7 +30,7 @@ console = { version = "0.16.6", default-features = false, features = [
 ] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-walkdir = "2.5.0"
+walkdir = "3.1.1"
 rayon = "1.11.0"
 roxmltree = "0.21.2"
 same-file = "1.0.6"
