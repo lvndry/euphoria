@@ -51,6 +51,8 @@ actions!(
         OpenEuphoria,
         /// Opens the settings.
         OpenSettings,
+        /// Shows or hides the optional columns of the track table.
+        OpenColumnPicker,
         /// Shows the two decks, or hides them.
         ToggleDecks,
         /// Gives the selected track the whole window.

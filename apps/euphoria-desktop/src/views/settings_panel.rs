@@ -319,12 +319,14 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> An
             "show-stage-column",
             "Stage column",
             "Adds a Stage column to the track table: warm-up, build or peak.",
-            display.show_stage_column,
+            app.column_choices.shows(crate::columns::ColumnId::Stage),
             &app.switches,
             &palette,
         )
         .tooltip(|window, cx| Tooltip::new(STAGE_EXPLANATION).build(window, cx))
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_stage_column(cx)))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.toggle_column(crate::columns::ColumnId::Stage, cx);
+        }))
         .test_support()
         .into_any_element(),
     );

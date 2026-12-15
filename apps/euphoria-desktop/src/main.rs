@@ -59,6 +59,8 @@ mod key_by_ear;
 mod key_shift;
 mod label_preview;
 mod library;
+#[cfg(test)]
+mod library_columns_ui_tests;
 mod library_export;
 #[cfg(test)]
 mod library_export_ui_tests;
@@ -214,14 +216,14 @@ use gpui::{
 use crate::actions::{
     AddCueAtPlayhead, AddFolder, AddToSet, AnalyzeAgain, BuildSet, CloseFocusView, CopyTrackPath,
     DoubleLoop, EditTags, ExportLibrary, FocusSearch, HalveLoop, LoadSelectedOnDeckA,
-    LoadSelectedOnDeckB, OpenCommandPalette, OpenEuphoria, OpenFocusView, OpenLive, OpenSetBuilder,
-    OpenSettings, PlanTransition, PlayNextRow, PlayPaletteTrack, PreviewPlanOnDecks, Quit,
-    RescanFolders, ResetColumnWidths, RevealTrack, SavePlanFavorite, SelectAllTracks,
-    SeparateStems, ShowFirstRun, StopAnalysis, ToggleDeckKeylock, ToggleDeckLoop, ToggleDeckPlay,
-    ToggleDeckSync, ToggleDecks, ToggleFavorite, ToggleLiveKeepRunning, ToggleLiveListening,
-    ToggleLiveOpenAtLogin, ToggleLoop, ToggleMetronome, TogglePlannerLock, TogglePlayback,
-    ToggleSidebar, UndoCueEdit, UndoTagWrite, UseDeckTheme, UseGraphiteTheme, UsePaperTheme,
-    UseSlateTheme, WriteTags,
+    LoadSelectedOnDeckB, OpenColumnPicker, OpenCommandPalette, OpenEuphoria, OpenFocusView,
+    OpenLive, OpenSetBuilder, OpenSettings, PlanTransition, PlayNextRow, PlayPaletteTrack,
+    PreviewPlanOnDecks, Quit, RescanFolders, ResetColumnWidths, RevealTrack, SavePlanFavorite,
+    SelectAllTracks, SeparateStems, ShowFirstRun, StopAnalysis, ToggleDeckKeylock, ToggleDeckLoop,
+    ToggleDeckPlay, ToggleDeckSync, ToggleDecks, ToggleFavorite, ToggleLiveKeepRunning,
+    ToggleLiveListening, ToggleLiveOpenAtLogin, ToggleLoop, ToggleMetronome, TogglePlannerLock,
+    TogglePlayback, ToggleSidebar, UndoCueEdit, UndoTagWrite, UseDeckTheme, UseGraphiteTheme,
+    UsePaperTheme, UseSlateTheme, WriteTags,
 };
 use crate::app::EuphoriaApp;
 use crate::deck_audio::DeckId;
@@ -598,6 +600,14 @@ pub(crate) fn register_commands(window: AnyWindowHandle, view: &Entity<EuphoriaA
     register_view_command::<ResetColumnWidths>(view, cx, |view, cx| {
         view.reset_column_widths(cx);
     });
+    register_view_command::<OpenColumnPicker>(view, cx, |view, cx| {
+        let header = view.table_header_bounds.get();
+        let position = header.map_or_else(
+            || point(px(120.0), px(120.0)),
+            |bounds| point(bounds.left(), bounds.bottom()),
+        );
+        view.open_column_picker(position, cx);
+    });
     register_view_command::<RevealTrack>(view, cx, |view, _| {
         view.reveal_selected_track();
     });
@@ -719,6 +729,7 @@ pub(crate) fn build_menus(current_theme: ThemeName, sidebar_folded: bool) -> Vec
             MenuItem::action(reveal::reveal_label(), RevealTrack),
             MenuItem::action("Copy Path", CopyTrackPath),
             MenuItem::separator(),
+            MenuItem::action("Columns", OpenColumnPicker),
             MenuItem::action("Reset Column Widths", ResetColumnWidths),
             MenuItem::separator(),
             MenuItem::submenu(Menu::new("Theme").items(theme_items)),
