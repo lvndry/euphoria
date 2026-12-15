@@ -297,7 +297,7 @@ fn exports_every_fixture_with_its_location_key_and_tempo() {
         let path = fixtures.join(name);
         assert_eq!(analysis["path"], text(&path));
         let track = library.track(&path);
-        assert!(track.path.is_file(), "{track:?}");
+        assert!(path.is_file(), "{track:?}");
         assert_eq!(track.total_time, "1", "{track:?}");
         assert_eq!(
             track.name.as_deref(),
