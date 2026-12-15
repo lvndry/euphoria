@@ -184,7 +184,7 @@ pub struct TempoFit {
 
 /// A candidate that mixes into the reference track.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MixMatch<'candidates, Track> {
+pub struct MixMatch<'candidates, Track: ?Sized> {
     /// The candidate track.
     pub track: &'candidates Track,
     /// How the candidate's key relates to the reference key.

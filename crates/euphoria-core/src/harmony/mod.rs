@@ -23,7 +23,9 @@ pub use mix::{
     BpmRange, DEFAULT_MAX_TEMPO_DIFFERENCE_PERCENT, EnergyRange, MixMatch, MixOptions, MixTrack,
     TempoFit, TempoScaling, TrackFeatures, mixes_into,
 };
-pub use next::{EnergyDirection, next_tracks, next_tracks_favoring};
+pub use next::{
+    EnergyDirection, MatchScore, next_tracks, next_tracks_favoring, next_tracks_scored,
+};
 pub use relation::Relation;
 pub use set::{
     CurvePreset, Deviation, EnergyCurve, LeftOut, MissingFeature, Pin, PinPosition, PlannedTrack,

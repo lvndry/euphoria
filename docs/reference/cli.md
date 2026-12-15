@@ -692,6 +692,7 @@ After Low Tide  8A  124.0 BPM  energy 6  lifting the energy
 | `--drop` | Rank tracks with less energy first. Without `--lift` or `--drop`, tracks at the same energy come first (Keep in the app). They cannot be combined. |
 | `--limit <COUNT>` | How many tracks to list. Defaults to 10. |
 | `--json` | Print JSON instead of the table. |
+| `--explain` | Add a Fit column and, under each row, the parts of the cost the ranking weighs: the key relation, the tempo and the energy, each with its weighted points. Lower cost ranks first. |
 | `--bpm <RANGE>`, `--half-double`, `--energy <RANGE>`, `--quality <QUALITY>` | The filters of [`euphoria analyze`](#options), applied to the candidates. With `--half-double`, a candidate at half or double the tempo of the track counts as a tempo match too. |
 | `--key-notation <NOTATION>` | How keys are shown in the table. |
 
@@ -699,7 +700,9 @@ The analysis options of [`euphoria analyze`](#options) also apply: `--jobs`, `--
 
 Each row has the key, the tempo, the tempo change as a percent with its move (`Easy`, `Pitch move` or `Big jump`), the key move in the [shared words](../concepts/keys-and-camelot.md#how-euphoria-names-a-move), and the energy with an arrow and the size of its change from the track's: `3 ↓6` is 6 calmer, `8 ↑1` one higher, `7 =` the same. The playing track is never listed. Starred transitions, which the app puts first, are not used by the command line.
 
-The JSON object has `schema_version` (1), `track` (path, artist, title, key, key_name, bpm, energy), `energy` (`keep`, `lift` or `drop`) and `next`: one object per candidate with `rank` from 1, the same fields as `track`, `key_move` (`same`, `adjacent`, `relative`, `diagonal`, `energy_boost`, `mood_change` or `semitone_boost`, as in `set build`), `key_move_label` (the words), `tempo_percent`, `tempo_move` (`easy`, `pitch_move` or `big_jump`), `tempo_scaling` (`direct`, `half` or `double`) and `energy_change`. Tempo and energy fields are `null` when a track has none.
+With `--explain` the table has a Fit column: how well the track fits after the playing one, from 0 to 100, where 100 is the same key, the same tempo and the energy the direction asked for, and each point of cost takes 5. Under each row its parts are listed: the key relation and its steps, the tempo difference and its cost, the energy change and its cost. The fit is the same number the desktop app shows on its suggestion rows.
+
+The JSON object has `schema_version` (1), `track` (path, artist, title, key, key_name, bpm, energy), `energy` (`keep`, `lift` or `drop`) and `next`: one object per candidate with `rank` from 1, the same fields as `track`, `key_move` (`same`, `adjacent`, `relative`, `diagonal`, `energy_boost`, `mood_change` or `semitone_boost`, as in `set build`), `key_move_label` (the words), `tempo_percent`, `tempo_move` (`easy`, `pitch_move` or `big_jump`), `tempo_scaling` (`direct`, `half` or `double`), `energy_change` and `score`. Tempo and energy fields are `null` when a track has none. The `score` object has the parts of the cost, each already weighted (`relation`, `tempo`, `energy`, `favorite`, negative or 0), their `total`, and `fit`, from 0 to 100 as in the table.
 
 The exit status is 0 when the ranking was made, even when no track mixes in, and 1 when the track could not be analyzed. A note on standard error says why a list is empty or short.
 
