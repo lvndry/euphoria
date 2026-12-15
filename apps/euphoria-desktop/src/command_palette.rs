@@ -19,8 +19,8 @@ use gpui::{Action, Entity, ScrollHandle};
 
 use crate::actions::{
     AddCueAtPlayhead, AddFolder, AnalyzeAgain, CopyTrackPath, EditTags, ExportLibrary, FocusSearch,
-    LoadSelectedOnDeckA, LoadSelectedOnDeckB, OpenCommandPalette, OpenFocusView, OpenLive,
-    OpenSetBuilder, OpenSettings, PlanTransition, PreviewPlanOnDecks, RescanFolders,
+    LoadSelectedOnDeckA, LoadSelectedOnDeckB, OpenColumnPicker, OpenCommandPalette, OpenFocusView,
+    OpenLive, OpenSetBuilder, OpenSettings, PlanTransition, PreviewPlanOnDecks, RescanFolders,
     ResetColumnWidths, RevealTrack, SavePlanFavorite, SelectAllTracks, SeparateStems, ShowFirstRun,
     StopAnalysis, ToggleDeckKeylock, ToggleDeckLoop, ToggleDeckPlay, ToggleDeckSync, ToggleDecks,
     ToggleFavorite, ToggleMetronome, TogglePlannerLock, TogglePlayback, ToggleSidebar, UndoCueEdit,
@@ -334,6 +334,14 @@ pub(crate) const COMMANDS: &[CommandEntry] = &[
         "Copy path",
         ["copy", "path", "paths", "file", "location", "clipboard"],
         CopyTrackPath
+    ),
+    command!(
+        "columns",
+        "Show or hide columns\u{2026}",
+        [
+            "columns", "column", "show", "hide", "picker", "genre", "album", "label", "year"
+        ],
+        OpenColumnPicker
     ),
     command!(
         "reset-column-widths",

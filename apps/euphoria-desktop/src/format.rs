@@ -114,6 +114,52 @@ pub(crate) fn track_summary_filtered(shown: usize, total: usize, from_cache: usi
     summary
 }
 
+/// A short date for a time, for example "4 Mar 2026", as the Added column
+/// shows it.
+pub(crate) fn short_date(time: std::time::SystemTime) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let Ok(seconds) = time.duration_since(std::time::UNIX_EPOCH) else {
+        return NOT_A_DATE.to_string();
+    };
+    let days = (seconds.as_secs() / 86_400) as i64;
+    let (year, month, day) = civil_from_days(days);
+    format!("{day} {} {year}", MONTHS[usize::from(month - 1)])
+}
+
+/// A bit rate in kbit/s, or "Lossless" for a file whose codec keeps every
+/// bit, as the Bitrate column shows it.
+pub(crate) fn bitrate(bitrate_kbps: Option<u32>, lossless: bool) -> Option<String> {
+    if lossless {
+        return Some("Lossless".to_string());
+    }
+    bitrate_kbps.map(|bitrate| format!("{bitrate} kbps"))
+}
+
+/// The dash of a time before the epoch.
+const NOT_A_DATE: &str = "\u{2013}";
+
+/// The civil date `days` after 1970-01-01, as (year, month, day), using the
+/// algorithm of Howard Hinnant's `civil_from_days`.
+fn civil_from_days(days: i64) -> (i64, u8, u8) {
+    let shifted = days + 719_468;
+    let era = if shifted >= 0 {
+        shifted
+    } else {
+        shifted - 146_096
+    } / 146_097;
+    let day_of_era = shifted - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * shifted_month + 2) / 5 + 1) as u8;
+    let month = (shifted_month + if shifted_month < 10 { 3 } else { -9 }) as u8;
+    (year + i64::from(month <= 2), month, day)
+}
+
 /// A quality verdict in a word or two, for the table.
 pub(crate) fn quality_verdict(verdict: QualityVerdict) -> &'static str {
     match verdict {
@@ -280,6 +326,27 @@ mod tests {
     fn formats_tempo_with_one_decimal() {
         assert_eq!(bpm(124.0), "124.0");
         assert_eq!(bpm(127.96), "128.0");
+    }
+
+    #[test]
+    fn short_dates_name_the_day_month_and_year() {
+        let at =
+            |days: i64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(days.max(0) as u64);
+        assert_eq!(short_date(at(0)), "1 Jan 1970");
+        assert_eq!(short_date(at(86_400 * 20_516)), "4 Mar 2026");
+        assert_eq!(
+            short_date(at(86_400 * 20_512)),
+            "28 Feb 2026",
+            "the day before March"
+        );
+        assert_eq!(civil_from_days(0), (1970, 1, 1), "the epoch is its own day");
+    }
+
+    #[test]
+    fn bitrates_show_their_unit_and_lossless_files_say_so() {
+        assert_eq!(bitrate(Some(320), false).as_deref(), Some("320 kbps"));
+        assert_eq!(bitrate(None, false), None);
+        assert_eq!(bitrate(Some(1_411), true).as_deref(), Some("Lossless"));
     }
 
     #[test]

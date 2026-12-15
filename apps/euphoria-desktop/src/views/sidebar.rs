@@ -52,6 +52,7 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Di
         in_library && app.filter == LibraryFilter::AllTracks && app.folder.is_none();
     let needs_review_is_current = in_library && app.filter == LibraryFilter::NeedsReview;
     let missing_is_current = in_library && app.filter == LibraryFilter::Missing;
+    let recently_added_is_current = in_library && app.filter == LibraryFilter::RecentlyAdded;
 
     div()
         .flex()
@@ -121,6 +122,28 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Di
                 row.hover(move |style| style.bg(hover_background.opacity(0.6)))
             })
             .on_click(cx.listener(|this, _, _, cx| this.show_favorites(cx)))
+            .test_support(),
+        )
+        .child(
+            row(
+                "Recently added",
+                Some(count_badge(
+                    "recently-added-count",
+                    RowCount::when_settling(
+                        counts.recently_added,
+                        app.session.progress().is_active(),
+                    ),
+                    &palette,
+                )),
+                recently_added_is_current,
+                &palette,
+            )
+            .id("recently-added")
+            .cursor_pointer()
+            .when(!recently_added_is_current, |row| {
+                row.hover(move |style| style.bg(hover_background.opacity(0.6)))
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.show_recently_added(cx)))
             .test_support(),
         )
         .when(counts.missing > 0, |sidebar| {

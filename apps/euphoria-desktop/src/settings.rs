@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::columns::ColumnWidths;
+use crate::columns::{ColumnChoices, ColumnId, ColumnWidths};
 use crate::decks::SuggestionFilter;
 use crate::display_settings::DisplaySettings;
 use crate::first_run::FirstRun;
@@ -58,6 +58,8 @@ pub(crate) struct Settings {
     pub(crate) folder_tree: FolderTreeMemory,
     /// The widths the user gave columns of the track table.
     pub(crate) column_widths: ColumnWidths,
+    /// Which optional columns of the track table are shown.
+    pub(crate) column_choices: ColumnChoices,
     /// How tags are written.
     pub(crate) tags: TagSettings,
     /// How keys and tempos are shown.
@@ -118,6 +120,7 @@ impl Settings {
         };
         let mut stored: serde_json::Value = serde_json::from_str(&text).map_err(format_error)?;
         adopt_the_old_table_notation(&mut stored);
+        adopt_the_old_stage_column(&mut stored);
         serde_json::from_value(stored).map_err(format_error)
     }
 
@@ -177,6 +180,31 @@ fn adopt_the_old_table_notation(stored: &mut serde_json::Value) {
     }
 }
 
+/// Files from before there was a set of shown columns stored one `Stage
+/// column` switch under `display`. A file that turned Stage on opens with
+/// Stage shown; one that did not opens with the default choices.
+fn adopt_the_old_stage_column(stored: &mut serde_json::Value) {
+    let Some(shows_stage) = stored
+        .pointer("/display/show_stage_column")
+        .and_then(serde_json::Value::as_bool)
+    else {
+        return;
+    };
+    if stored.pointer("/column_choices").is_some() {
+        return;
+    }
+    let mut shown: Vec<&str> = ColumnId::DEFAULT_OPTIONAL
+        .iter()
+        .map(|column| column.name())
+        .collect();
+    if shows_stage {
+        shown.push(ColumnId::Stage.name());
+    }
+    if let Some(root) = stored.as_object_mut() {
+        root.insert("column_choices".to_string(), serde_json::json!(shown));
+    }
+}
+
 /// The settings file for this user: beside the analysis cache, in the data
 /// folder the core chooses (`EUPHORIA_DATA_DIR`, or the platform's). `None`
 /// when there is no such folder.
@@ -194,7 +222,6 @@ mod tests {
     use std::ffi::OsString;
 
     use super::*;
-    use crate::columns::ColumnId;
     use crate::tag_settings::{LabelChoice, NotationChoice, ProgramChoice};
     use crate::track_filters::QualityChoice;
 
@@ -236,6 +263,7 @@ mod tests {
                 widths.set(ColumnId::Title, 420.0);
                 widths
             },
+            column_choices: ColumnChoices::default(),
             tags: TagSettings {
                 program: ProgramChoice::Serato,
                 key_notation: NotationChoice::Musical,
@@ -247,7 +275,6 @@ mod tests {
             },
             display: DisplaySettings {
                 tempo_range: crate::display_settings::TempoPreset::DrumAndBass.setting(),
-                show_stage_column: true,
                 show_matching_keys: false,
             },
             suggestion_filter: SuggestionFilter::default(),
@@ -329,7 +356,7 @@ mod tests {
         );
         assert_eq!(loaded.tags.key_notation, NotationChoice::OpenKey);
         let saved = serde_json::to_string(&loaded).unwrap();
-        assert!(!saved.contains("musical"), "{saved}");
+        assert!(!saved.contains(r#""key_notation":"musical""#), "{saved}");
         assert!(!saved.contains(r#""display":{"key_notation""#), "{saved}");
     }
 
@@ -351,6 +378,22 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_before_the_column_choices_opens_with_the_old_stage_choice() {
+        let on = load_text("stage-on", r#"{"display":{"show_stage_column":true}}"#);
+        assert!(on.column_choices.shows(ColumnId::Stage));
+        let off = load_text("stage-off", r#"{"display":{"show_stage_column":false}}"#);
+        assert!(!off.column_choices.shows(ColumnId::Stage));
+        assert_eq!(off.column_choices, ColumnChoices::default());
+        for column in ColumnId::DEFAULT_OPTIONAL {
+            assert!(on.column_choices.shows(column), "{column:?} stays shown");
+        }
+        let neither = load_text("no-display", "{}");
+        assert_eq!(neither.column_choices, ColumnChoices::default());
+        let saved = serde_json::to_string(&on).unwrap();
+        assert!(saved.contains("stage"), "{saved}");
+    }
+
+    #[test]
     fn themes_are_stored_by_name() {
         let text = serde_json::to_string(&Settings {
             folders: Vec::new(),
@@ -358,6 +401,7 @@ mod tests {
             panels: Panels::default(),
             folder_tree: FolderTreeMemory::default(),
             column_widths: ColumnWidths::default(),
+            column_choices: ColumnChoices::default(),
             tags: TagSettings::default(),
             display: DisplaySettings::default(),
             suggestion_filter: SuggestionFilter::default(),
@@ -375,7 +419,7 @@ mod tests {
             concat!(
                 r#"{"folders":[],"theme":"deck","#,
                 r#""panels":{"sidebar_folded":false,"inspector_width":320,"strip_height":180,"decks_height":null},"#,
-                r#""folder_tree":{"expanded":null,"selected":null},"column_widths":{},"#,
+                r#""folder_tree":{"expanded":null,"selected":null},"column_widths":{},"column_choices":["cues","folder","format","musical-key","quality"],"#,
                 r#""tags":{"program":"generic","key_notation":"camelot","#,
                 r#""write_tempo":true,"write_cue_markers":false,"#,
                 r#""colour_cues_by_energy":true,"replace_existing":false,"include_low_confidence":false,"#,

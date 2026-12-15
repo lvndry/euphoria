@@ -20,7 +20,9 @@ use gpui::{
     UniformListScrollHandle, Window, canvas, div, px, relative,
 };
 
-use crate::columns::{ColumnId, ColumnWidths, TableLayout, fitted_width, widest_text};
+use crate::columns::{
+    ColumnChoices, ColumnId, ColumnWidths, TableLayout, fitted_width, widest_text,
+};
 use crate::deck_audio::DeckId;
 use crate::display_settings::{DisplaySettings, TempoPreset, TempoRangeSetting};
 use crate::folder_tree::{FolderColumn, FolderTree, TreeKey, TreeMove};
@@ -117,6 +119,10 @@ pub(crate) struct EuphoriaApp {
     pub(crate) table_layout: TableLayout,
     /// The widths the user gave columns, by dragging or fitting them.
     pub(crate) column_widths: ColumnWidths,
+    /// Which optional columns the table shows, kept in the settings.
+    pub(crate) column_choices: ColumnChoices,
+    /// Where the column picker is open, or `None` when it is closed.
+    pub(crate) column_menu_at: Option<gpui::Point<Pixels>>,
     /// The column whose header edge is being dragged.
     pub(crate) column_resize: Option<ColumnResize>,
     /// Where the column headers were last drawn.
@@ -566,6 +572,8 @@ impl EuphoriaApp {
             folder_path_widths: views::track_table::FolderPathWidths::default(),
             table_layout: TableLayout::default(),
             column_widths: settings.column_widths.clone(),
+            column_choices: settings.column_choices.clone(),
+            column_menu_at: None,
             column_resize: None,
             table_header_bounds: Rc::new(Cell::new(None)),
             marked: HashSet::new(),
@@ -1187,11 +1195,11 @@ impl EuphoriaApp {
                 .width
                 / px(1.0)
         });
-        self.table_layout = TableLayout::with_stage_column(
+        self.table_layout = TableLayout::with_optional_columns(
             table_width,
             &self.column_widths,
             longest_path,
-            self.display.show_stage_column,
+            &self.column_choices,
         );
     }
 
@@ -1408,6 +1416,17 @@ impl EuphoriaApp {
                     .folder_column
                     .label(*index)
                     .map(|label| Cow::Borrowed(label.text.as_str())),
+                ColumnId::Genre => track.genre().map(Cow::Borrowed),
+                ColumnId::Album => track.album.as_deref().map(Cow::Borrowed),
+                ColumnId::Label => track.label.as_deref().map(Cow::Borrowed),
+                ColumnId::Year => track.year.map(|year| Cow::Owned(year.to_string())),
+                ColumnId::Comment => track.comment.as_deref().map(Cow::Borrowed),
+                ColumnId::Bitrate => track.quality().and_then(|report| {
+                    crate::format::bitrate(report.bitrate_kbps, report.lossless).map(Cow::Owned)
+                }),
+                ColumnId::Added => track
+                    .added
+                    .map(|added| Cow::Owned(crate::format::short_date(added))),
             };
             if let Some(text) = text
                 && !texts.contains(text.as_ref())
@@ -1576,10 +1595,30 @@ impl EuphoriaApp {
         self.remember_tag_settings(cx);
     }
 
-    /// Shows or hides the Stage column of the track table.
-    pub(crate) fn toggle_stage_column(&mut self, cx: &mut Context<'_, Self>) {
-        self.display.show_stage_column = !self.display.show_stage_column;
+    /// Shows or hides the optional `column` of the track table.
+    pub(crate) fn toggle_column(&mut self, column: ColumnId, cx: &mut Context<'_, Self>) {
+        self.column_choices.toggle(column);
         self.remember_tag_settings(cx);
+    }
+
+    /// Opens the column picker at `position`, the menu of the View menu and
+    /// the palette's "Show or hide columns".
+    pub(crate) fn open_column_picker(
+        &mut self,
+        position: gpui::Point<Pixels>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.column_menu_at = Some(position);
+        cx.notify();
+    }
+
+    /// Closes the column picker. Returns true when it was open.
+    pub(crate) fn close_column_picker(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let was_open = self.column_menu_at.take().is_some();
+        if was_open {
+            cx.notify();
+        }
+        was_open
     }
 
     /// Chooses how tracks are separated from now on, and saves the choice.
@@ -1854,6 +1893,7 @@ impl EuphoriaApp {
             total: counts.total,
             needs_review: failed_in_folder.unwrap_or(counts.needs_review),
             missing: counts.missing,
+            recently_added: counts.recently_added,
         }
     }
 
@@ -1887,6 +1927,21 @@ impl EuphoriaApp {
         self.playlist = None;
         self.showing_favorites = false;
         self.filter = LibraryFilter::NeedsReview;
+        self.refresh_visible();
+        cx.notify();
+    }
+
+    /// Shows only the tracks added in the last 30 days, within the folder
+    /// on show, newest first.
+    pub(crate) fn show_recently_added(&mut self, cx: &mut Context<'_, Self>) {
+        self.close_set_builder();
+        self.playlist = None;
+        self.showing_favorites = false;
+        self.filter = LibraryFilter::RecentlyAdded;
+        self.sort_order = Some(SortOrder {
+            column: SortColumn::Added,
+            descending: true,
+        });
         self.refresh_visible();
         cx.notify();
     }
@@ -3020,6 +3075,7 @@ impl EuphoriaApp {
                 selected: self.folder.clone(),
             },
             column_widths: self.column_widths.clone(),
+            column_choices: self.column_choices.clone(),
             tags: self.tag_settings,
             display: self.display,
             suggestion_filter: self.decks.filter.clone(),
@@ -3407,6 +3463,9 @@ impl Render for EuphoriaApp {
                     if this.close_wheel_menu(cx) {
                         return;
                     }
+                    if this.close_column_picker(cx) {
+                        return;
+                    }
                     if this.close_panels(cx) {
                         return;
                     }
@@ -3495,6 +3554,7 @@ impl Render for EuphoriaApp {
                 window.child(views::settings_panel::render(self, cx))
             })
             .children(views::command_palette::render(self, window, cx))
+            .children(views::column_picker::render(self, cx))
             .when(
                 cfg!(target_os = "macos") && !window.is_window_active(),
                 |root| root.child(views::toolbar::inactive_window_controls(&palette)),

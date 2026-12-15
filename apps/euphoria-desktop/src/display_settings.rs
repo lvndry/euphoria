@@ -104,9 +104,6 @@ impl TempoPreset {
 pub(crate) struct DisplaySettings {
     /// The range tempos are shown in.
     pub(crate) tempo_range: TempoRangeSetting,
-    /// Whether the track table has a Stage column. Off until turned on.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) show_stage_column: bool,
     /// Whether the Camelot wheel marks the keys that mix with the selected
     /// one. On until turned off.
     #[serde(skip_serializing_if = "is_on")]
@@ -117,7 +114,6 @@ impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
             tempo_range: TempoRangeSetting::default(),
-            show_stage_column: false,
             show_matching_keys: true,
         }
     }
@@ -192,15 +188,6 @@ mod tests {
         );
         let partial: DisplaySettings = serde_json::from_str("{}").unwrap();
         assert_eq!(partial.tempo_range, TempoRangeSetting::default());
-        assert!(!partial.show_stage_column);
-        let shown = DisplaySettings {
-            show_stage_column: true,
-            ..DisplaySettings::default()
-        };
-        let text = serde_json::to_string(&shown).unwrap();
-        assert!(text.contains(r#""show_stage_column":true"#), "{text}");
-        let loaded: DisplaySettings = serde_json::from_str(&text).unwrap();
-        assert!(loaded.show_stage_column);
     }
 
     #[test]

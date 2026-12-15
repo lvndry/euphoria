@@ -6,6 +6,7 @@
 
 pub(crate) mod artwork;
 pub(crate) mod by_ear;
+pub(crate) mod column_picker;
 pub(crate) mod command_palette;
 pub(crate) mod controls;
 pub(crate) mod cues;
