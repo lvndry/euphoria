@@ -47,6 +47,21 @@ Under each deck, **Key** with **−** and **+** shifts that deck by a semitone a
 
 **Vocals** on one deck switches the other deck to **Instrumental**, and **Instrumental** switches it to **Vocals**, so the two parts always fit together. A deck you set yourself, with these buttons or a stem fader, is never switched for you until a new track goes on it: choose **Full** on deck B after A switched it, and B stays whole when you change A again. Shifting deck A finds ideas again for its new key. Shifts and stem levels change at once while the deck plays; switching between **Full** and stems opens the deck again where it is, in time with the other deck.
 
+## Line up the vocal
+
+Under the ideas, **Line up the vocal** says where the vocal of the pair starts over the other track. Each line reads like "B's vocal from bar 33 over A from bar 65 · 32 bars sung · no clash", best first, and the five best are shown. Click one and both decks move to those bars, and **Export mashup…** renders from there.
+
+A lineup is ranked on its sung bars: each bar the vocal track sings adds one point, and each bar where both tracks sing at once takes three away. A lineup whose two starts sit on section starts or on phrases of eight bars gets a bonus, and so does one where the instrumental starts on its drop or breakdown while the vocal track starts a main section.
+
+Under the chosen lineup is a row of one cell per bar of the overlap, coloured: red where both sing, accent where only the vocal sings, amber where only the instrumental sings, and pale where neither does. With no lineup chosen the row follows the two decks' current positions. The list needs both tracks separated; without stems it says so, with a button that separates them.
+
+```
+1  B's vocal from bar 33 over A from bar 65 · 32 bars sung · no clash
+2  B's vocal from bar 49 over A from bar 81 · 16 bars sung · 4 bars clash
+```
+
+`euphoria mashup --lineup` prints the same lines for the top idea, and for the rendered pair when you give two tracks. It needs both tracks in the stem cache; without them it says so and prints none.
+
 ## Export the mashup
 
 **Export mashup…** asks where to save a WAV file and renders both decks into it: each deck from the downbeat at or before where it is (so cue each deck where the mashup should start), at its tempo, key shift, stems and fader level, until the longer of the two ends. The file is 24 bit stereo at 44.1 kHz. When the two layers together would clip, the whole file is turned down to 1 dB below full scale, and the message after the export says by how much. The tracks and their stems are only read; choosing one of them as the output is refused.

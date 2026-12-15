@@ -203,6 +203,9 @@ pub struct TrackLanes {
     pub bars: Vec<BarLane>,
     /// Whether the stems were measured.
     pub stems_known: bool,
+    /// The sections of the track, in order of bar.
+    #[serde(default)]
+    pub sections: Vec<PlanSection>,
 }
 
 impl TrackLanes {
@@ -252,6 +255,7 @@ impl TrackLanes {
             bar_seconds,
             bars,
             stems_known: track.stems.is_some(),
+            sections: track.sections.to_vec(),
         }
     }
 }

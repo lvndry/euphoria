@@ -74,6 +74,8 @@ mod login_item;
 mod logo_motion;
 mod mashup;
 #[cfg(test)]
+mod mashup_lineup_ui_tests;
+#[cfg(test)]
 mod mashup_ui_tests;
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 mod media_keys;
