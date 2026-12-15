@@ -16,6 +16,8 @@ use crate::app::EuphoriaApp;
 use crate::assets::{LOAD_ON_DECK_ICON_PATH, PLAY_ICON_PATH};
 use crate::format;
 use crate::next_rail::{EnergyChoice, NextRow, RowPill};
+use crate::suggestion_hints::FilterHint;
+
 use crate::theme::Palette;
 use crate::views::key_chip::key_chip;
 use crate::views::{GAP_SMALL, GAP_TIGHT, RADIUS_LARGE, RADIUS_MEDIUM, RADIUS_SMALL};
@@ -160,6 +162,64 @@ pub(crate) fn row_pills(
         .collect()
 }
 
+/// The fit of a row as a small number at the end of it, with the parts of
+/// the cost in a tooltip in plain words.
+fn fit_number(next: &NextRow, palette: &Palette) -> impl IntoElement {
+    let tooltip = next.fit_tooltip();
+    div()
+        .id(("next-fit", next.track_index))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_end()
+        .whitespace_nowrap()
+        .text_size(SMALL_TEXT_SIZE)
+        .font_features(tabular_digits())
+        .text_color(palette.text_secondary)
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .child(next.score.fit().to_string())
+        .test_support()
+}
+
+/// The line under a short list when one of the user's filters hides the
+/// most tracks: what the filter hides, and a button that turns it off.
+/// `id_prefix` keeps the ids of two lists on screen distinct.
+pub(crate) fn filter_hint_line(
+    hint: &FilterHint,
+    id_prefix: &'static str,
+    palette: &Palette,
+    cx: &mut Context<'_, EuphoriaApp>,
+) -> impl IntoElement {
+    let control = hint.control;
+    let line = hint.line();
+    let off_id = crate::suggestion_hints::turn_off_id(id_prefix, hint.name);
+    let hover_colour = palette.accent;
+    let line_id = crate::suggestion_hints::turn_off_id(id_prefix, "line");
+    div()
+        .id(line_id)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(GAP_TIGHT)
+        .text_size(SMALL_TEXT_SIZE)
+        .text_color(palette.text_secondary)
+        .child(line)
+        .child(
+            div()
+                .id(off_id)
+                .cursor_pointer()
+                .underline()
+                .text_color(palette.accent)
+                .hover(move |style| style.text_color(hover_colour))
+                .child("Turn it off")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.turn_off_filter(control, window, cx);
+                }))
+                .test_support(),
+        )
+        .test_support()
+}
+
 fn icon_button(
     id: (&'static str, usize),
     path: &'static str,
@@ -202,6 +262,7 @@ fn row(app: &EuphoriaApp, next: &NextRow, cx: &mut Context<'_, EuphoriaApp>) -> 
     );
     let fraction = app.next_preview.fraction(track_index);
     let is_expanded = app.next_preview.expanded() == Some(track_index);
+    let fit = fit_number(next, &palette);
     let summary = div()
         .id(row_id(track_index))
         .group(ROW_GROUP)
@@ -264,7 +325,8 @@ fn row(app: &EuphoriaApp, next: &NextRow, cx: &mut Context<'_, EuphoriaApp>) -> 
                                 .children(
                                     next.tempo_difference_percent.map(format::signed_percent),
                                 ),
-                        ),
+                        )
+                        .child(fit),
                 )
                 .child(
                     div()
@@ -519,4 +581,9 @@ pub(crate) fn section(
             )
         })
         .children(rows)
+        .children(
+            app.next_hint
+                .clone()
+                .map(|hint| filter_hint_line(&hint, "next-hint", &palette, cx).into_any_element()),
+        )
 }

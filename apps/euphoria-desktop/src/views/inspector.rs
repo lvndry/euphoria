@@ -22,7 +22,7 @@ use crate::decks::SuggestionScope;
 use crate::format;
 use crate::inspector_sections::SectionKind;
 use crate::library::{Track, TrackStatus};
-use crate::mixes::keys_related_by;
+use crate::mixes::{MixSuggestion, keys_related_by};
 use crate::tag_settings::NotationChoice;
 use crate::theme::{Layout, Palette};
 use crate::track_overview::{key_stretches, shows_key_timeline};
@@ -1293,7 +1293,8 @@ fn mixes(app: &EuphoriaApp, room: Room, cx: &mut Context<'_, EuphoriaApp>) -> Op
                                 mix.relation
                                     .map_or(YOUR_TRANSITION, |relation| relation.label()),
                             ),
-                    ),
+                    )
+                    .child(fit_cell(mix, &palette)),
             )
         })
         .collect();
@@ -1330,8 +1331,36 @@ fn mixes(app: &EuphoriaApp, room: Room, cx: &mut Context<'_, EuphoriaApp>) -> Op
                         .test_support(),
                 )
             })
-            .children(rows),
+            .children(rows)
+            .children(app.mix_hint.as_ref().map(|hint| {
+                next_rail::filter_hint_line(hint, "mixes-hint", &palette, cx).into_any_element()
+            })),
     )
+}
+
+/// The fit of a mix row as a small number at the end of it, with the parts
+/// of the cost in a tooltip in plain words.
+fn fit_cell(mix: &MixSuggestion, palette: &Palette) -> impl IntoElement {
+    let tooltip = crate::next_rail::fit_tooltip(
+        &mix.score,
+        mix.relation,
+        mix.tempo_difference_percent,
+        None,
+        mix.is_favorite,
+    );
+    div()
+        .id(("mix-fit", mix.track_index))
+        .flex()
+        .flex_shrink_0()
+        .justify_end()
+        .w(px(28.0))
+        .whitespace_nowrap()
+        .text_size(SMALL_TEXT_SIZE)
+        .font_features(crate::views::tabular_digits())
+        .text_color(palette.text_secondary)
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .child(mix.score.fit().to_string())
+        .test_support()
 }
 
 /// The Camelot wheel of the track's key, `size` pixels square, with the
