@@ -53,6 +53,7 @@ fn full_options() -> TagWriteOptions {
         preset: DjSoftware::Mixxx,
         keep_existing: false,
         skip_low_confidence: false,
+        ..TagWriteOptions::default()
     }
 }
 

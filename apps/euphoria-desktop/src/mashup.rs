@@ -16,14 +16,17 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
+use euphoria_core::harmony::transition::{
+    BarLane, PlanSection, PlanTrack, Presence, TrackLanes, sections_from_cues,
+};
 use euphoria_core::harmony::{
-    KeyFit, Layering, MashupReason, MashupTrack, MixTrack, Side, StemPart, StemProfile, TempoFit,
-    mashups_for,
+    BarState, KeyFit, Layering, Lineup, MAX_LINEUP_BARS, MashupReason, MashupTrack, MixTrack, Side,
+    StemPart, StemProfile, TempoFit, clash_timeline, mashup_lineups, mashups_for,
 };
 use euphoria_core::mashup::{MashupDeck, MashupLayer, write_mashup};
 use euphoria_core::shift::ExistingOutput;
-use euphoria_core::stems::{Stem, StemCache, StemFiles, layerable_profile};
-use euphoria_core::{CachedAnalyzer, Key};
+use euphoria_core::stems::{Stem, StemCache, StemFiles, layerable_profile, measure_stem_levels};
+use euphoria_core::{BeatGrid, CachedAnalyzer, Key, TrackAnalysis};
 use gpui::Context;
 
 use crate::app::EuphoriaApp;
@@ -33,6 +36,9 @@ use crate::library::Track;
 
 /// How many ideas the list holds.
 const IDEA_LIMIT: usize = 40;
+
+/// How many lineups the list under the decks shows.
+const LINEUP_LIMIT: usize = 5;
 
 /// How often the window looks for stems found in the background.
 const STEM_SCAN_POLL: Duration = Duration::from_millis(250);
@@ -194,6 +200,29 @@ fn check_stems(
     }
 }
 
+/// What the two tracks do in each bar from two start bars, up to
+/// [`MAX_LINEUP_BARS`], over whichever track is shorter.
+fn current_timeline(
+    instrumental: &TrackLanes,
+    vocal: &TrackLanes,
+    instrumental_start: usize,
+    vocal_start: usize,
+) -> Vec<BarState> {
+    let sings = |bar: Option<&BarLane>| bar.is_some_and(|bar| bar.vocals == Presence::Present);
+    (0..MAX_LINEUP_BARS)
+        .map(|offset| {
+            let instrumental_sings = sings(instrumental.bars.get(instrumental_start + offset));
+            let vocal_sings = sings(vocal.bars.get(vocal_start + offset));
+            match (instrumental_sings, vocal_sings) {
+                (true, true) => BarState::Both,
+                (true, false) => BarState::InstrumentalSings,
+                (false, true) => BarState::VocalSings,
+                (false, false) => BarState::Neither,
+            }
+        })
+        .collect()
+}
+
 /// Sets the levels of `view`'s stems in the mix its sound follows.
 pub(crate) fn apply_stem_levels(view: &DeckView) {
     for (stem, level) in Stem::ALL.iter().zip(view.stem_levels) {
@@ -230,6 +259,7 @@ impl EuphoriaApp {
             self.scan_for_stems(cx);
         }
         self.refresh_suggestions();
+        self.refresh_mashup_lineups(cx);
         cx.notify();
     }
 
@@ -370,6 +400,7 @@ impl EuphoriaApp {
                             }
                         }
                         this.refresh_suggestions();
+                        this.refresh_mashup_lineups(cx);
                         cx.notify();
                     }
                     this.decks.stem_library.is_scanning()
@@ -615,6 +646,167 @@ impl EuphoriaApp {
         .detach();
     }
 
+    /// Works out where the mashup on the two decks lines up, from their
+    /// bars, sections and stem levels, and ranks the lineups. Cached on
+    /// the decks like the other mashup state; called when a deck loads or
+    /// its stems become known, never from the render path.
+    pub(crate) fn refresh_mashup_lineups(&mut self, cx: &mut Context<'_, Self>) {
+        self.decks.lineups.clear();
+        self.decks.lineup_lanes = None;
+        self.decks.selected_lineup = None;
+        self.decks.lineup_generation += 1;
+        if self.decks.mode != DeckMode::Mashup {
+            return;
+        }
+        let library = self.session.library();
+        let input = |deck: DeckId| {
+            let view = self.decks.view(deck);
+            let track = view.track_index.and_then(|index| library.track(index))?;
+            let analysis = track.analysis()?.clone();
+            let grid = analysis.beat_grid?;
+            let sections = sections_from_cues(&track.cues().cues, &grid);
+            Some(LaneInput {
+                analysis,
+                grid,
+                sections,
+                stem_files: view.stem_files.clone(),
+            })
+        };
+        let (Some(deck_a), Some(deck_b)) = (input(DeckId::A), input(DeckId::B)) else {
+            return;
+        };
+        let generation = self.decks.lineup_generation;
+        cx.spawn(async move |this, cx| {
+            let measured = cx
+                .background_executor()
+                .spawn(async move { rank_lineups(&deck_a, &deck_b) })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.decks.lineup_generation != generation {
+                    return;
+                }
+                let MeasuredLineups {
+                    vocal_side,
+                    lineups,
+                    instrumental,
+                    vocal,
+                } = measured;
+                this.decks.lineup_side = vocal_side;
+                this.decks.lineups = lineups;
+                this.decks.lineup_lanes = Some(Arc::new((instrumental, vocal)));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The lineups of the pair on the decks, with the lanes they were
+    /// measured on, instrumental first.
+    pub(crate) fn mashup_lineup_lanes(&self) -> Option<(&TrackLanes, &TrackLanes)> {
+        let (instrumental, vocal) = &**self.decks.lineup_lanes.as_ref()?;
+        Some((instrumental, vocal))
+    }
+
+    /// What the two tracks do in each bar of the shown lineup, one bar
+    /// per cell. With no lineup chosen it follows the decks' current
+    /// start positions.
+    pub(crate) fn mashup_clash_timeline(&self) -> Option<Vec<BarState>> {
+        let (instrumental, vocal) = self.mashup_lineup_lanes()?;
+        let lineup = self.shown_lineup(instrumental, vocal)?;
+        Some(clash_timeline(instrumental, vocal, &lineup))
+    }
+
+    /// The chosen lineup, or the one of the decks' current start
+    /// positions when none is chosen.
+    pub(crate) fn shown_lineup(
+        &self,
+        instrumental: &TrackLanes,
+        vocal: &TrackLanes,
+    ) -> Option<Lineup> {
+        let lineups = &self.decks.lineups;
+        let chosen = self
+            .decks
+            .selected_lineup
+            .and_then(|index| lineups.get(index));
+        let lineup = chosen.copied().or_else(|| {
+            let bar_of = |deck: DeckId, track: &TrackLanes| {
+                let view = self.decks.view(deck);
+                let grid = view.grid?;
+                let bars = ((self.decks.position_seconds(deck) - grid.first_downbeat_seconds)
+                    / grid.bar_seconds())
+                .floor()
+                .max(0.0) as usize;
+                Some(bars.min(track.bars.len().saturating_sub(1)))
+            };
+            let (vocal_deck, instrumental_deck) = lineup_decks(self.decks.lineup_side);
+            let instrumental_start = bar_of(instrumental_deck, instrumental)?;
+            let vocal_start = bar_of(vocal_deck, vocal)?;
+            let timeline = current_timeline(instrumental, vocal, instrumental_start, vocal_start);
+            Some(Lineup {
+                vocal_side: self.decks.lineup_side,
+                instrumental_start_bar: instrumental_start,
+                vocal_start_bar: vocal_start,
+                bars: timeline.len(),
+                sung_bars: timeline
+                    .iter()
+                    .filter(|state| matches!(state, BarState::VocalSings | BarState::Both))
+                    .count(),
+                clash_bars: timeline
+                    .iter()
+                    .filter(|state| **state == BarState::Both)
+                    .count(),
+                phrase_aligned: false,
+                score: 0.0,
+            })
+        })?;
+        Some(lineup)
+    }
+
+    /// Separates the stems of whichever loaded deck has none, the action
+    /// behind the line up list when the stems are missing.
+    pub(crate) fn request_lineup_stems(&mut self, cx: &mut Context<'_, Self>) {
+        for deck in DeckId::BOTH {
+            let view = self.decks.view(deck);
+            let wants_stems = view.stem_files.is_none();
+            let path = view.path.clone();
+            if wants_stems && let Some(path) = path {
+                self.request_stems_of(path, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Chooses lineup `index`: the decks move to its start bars and the
+    /// export renders from there.
+    pub(crate) fn select_mashup_lineup(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let Some(lineup) = self.decks.lineups.get(index).copied() else {
+            return;
+        };
+        self.decks.selected_lineup = Some(index);
+        let (vocal_deck, instrumental_deck) = lineup_decks(self.decks.lineup_side);
+        for (deck, bar) in [
+            (vocal_deck, lineup.vocal_start_bar),
+            (instrumental_deck, lineup.instrumental_start_bar),
+        ] {
+            let view = self.decks.view(deck);
+            let Some(grid) = view.grid else {
+                continue;
+            };
+            let seconds = grid.first_downbeat_seconds + bar as f64 * grid.bar_seconds();
+            if view.loading || view.problem.is_some() {
+                continue;
+            }
+            if self.decks.is_finished(deck) {
+                self.open_deck_source(deck, seconds, false, cx);
+            } else {
+                self.decks.view_mut(deck).loop_bars = None;
+                self.decks.send(DeckCommand::Seek { deck, seconds });
+            }
+        }
+        cx.notify();
+    }
+
     /// Plays both decks together, deck B's downbeats on deck A's.
     pub(crate) fn play_mashup(&mut self, cx: &mut Context<'_, Self>) {
         for deck in DeckId::BOTH {
@@ -631,6 +823,79 @@ impl EuphoriaApp {
         }
         self.follow_decks(cx);
         cx.notify();
+    }
+}
+
+/// The decks of the vocal and the instrumental track of lineups whose vocal
+/// track is `vocal_side`: deck A holds the reference, deck B the candidate.
+fn lineup_decks(vocal_side: Side) -> (DeckId, DeckId) {
+    match vocal_side {
+        Side::Candidate => (DeckId::B, DeckId::A),
+        Side::Reference => (DeckId::A, DeckId::B),
+    }
+}
+
+/// What the lanes of one mashup deck are built from, taken from the app so
+/// the stems can be measured on a background thread.
+struct LaneInput {
+    analysis: TrackAnalysis,
+    grid: BeatGrid,
+    sections: Vec<PlanSection>,
+    stem_files: Option<StemFiles>,
+}
+
+impl LaneInput {
+    /// The lanes of the track, with its stems measured when it has them.
+    fn lanes(&self) -> TrackLanes {
+        let levels = self
+            .stem_files
+            .as_ref()
+            .and_then(|files| measure_stem_levels(files).ok());
+        TrackLanes::of(
+            &PlanTrack {
+                analysis: &self.analysis,
+                sections: &self.sections,
+                energy: &[],
+                stems: levels.as_ref(),
+            },
+            &self.grid,
+        )
+    }
+}
+
+/// The lineups of the two decks, with the lanes they were ranked on, the
+/// instrumental track's first.
+struct MeasuredLineups {
+    vocal_side: Side,
+    lineups: Vec<Lineup>,
+    instrumental: TrackLanes,
+    vocal: TrackLanes,
+}
+
+/// Measures both decks and ranks where the vocal track lines up over the
+/// other. The deck whose stems sing more carries the vocals; a tie leaves
+/// deck B as the vocal track, as the mashup finder pairs them.
+fn rank_lineups(deck_a: &LaneInput, deck_b: &LaneInput) -> MeasuredLineups {
+    let lanes_a = deck_a.lanes();
+    let lanes_b = deck_b.lanes();
+    let sung_bars = |track: &TrackLanes| {
+        track
+            .bars
+            .iter()
+            .filter(|bar| bar.vocals == Presence::Present)
+            .count()
+    };
+    let (vocal_side, instrumental, vocal) = if sung_bars(&lanes_a) > sung_bars(&lanes_b) {
+        (Side::Reference, lanes_b, lanes_a)
+    } else {
+        (Side::Candidate, lanes_a, lanes_b)
+    };
+    let lineups = mashup_lineups(&instrumental, &vocal, vocal_side, LINEUP_LIMIT);
+    MeasuredLineups {
+        vocal_side,
+        lineups,
+        instrumental,
+        vocal,
     }
 }
 

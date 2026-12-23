@@ -17,6 +17,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use super::mix::{
     BpmRange, EnergyRange, MixTrack, TempoFit, TempoScaling, TrackFeatures, pool_fits, tempo_fit,
     usable_bpm, usable_energy,
@@ -177,7 +179,7 @@ pub struct KeyFit {
 }
 
 /// Which of the two tracks a part comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Side {
     /// The reference track, A.
     Reference,

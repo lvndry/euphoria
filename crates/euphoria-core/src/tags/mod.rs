@@ -61,7 +61,8 @@ pub enum TagFormat {
 }
 
 impl TagFormat {
-    fn title_fields(self) -> &'static [&'static str] {
+    /// The fields that hold the title, the first being the one written.
+    pub fn title_fields(self) -> &'static [&'static str] {
         match self {
             TagFormat::Id3v2 => &["TIT2"],
             TagFormat::Mp4 => &["©nam"],
@@ -69,7 +70,8 @@ impl TagFormat {
         }
     }
 
-    fn artist_fields(self) -> &'static [&'static str] {
+    /// The fields that hold the artist, the first being the one written.
+    pub fn artist_fields(self) -> &'static [&'static str] {
         match self {
             TagFormat::Id3v2 => &["TPE1"],
             TagFormat::Mp4 => &["©ART"],
@@ -234,6 +236,21 @@ impl From<&Analysis> for TagValues {
         }
     }
 }
+/// What a label says: which parts it names, each spelled the way the
+/// matching field is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum LabelContent {
+    /// The key and the energy, "8A - Energy 7".
+    #[default]
+    KeyAndEnergy,
+    /// The key only, "8A".
+    Key,
+    /// The energy only, "Energy 7".
+    Energy,
+    /// The key, the tempo and the energy, "8A - 124 - Energy 7". The
+    /// tempo is written as a whole number, like the tempo field.
+    KeyTempoAndEnergy,
+}
 
 /// What [`plan_write`] writes and where.
 ///
@@ -250,6 +267,17 @@ pub struct TagWriteOptions {
     /// field of its own that DJ programs read, so the label is the only
     /// place it is written.
     pub label: LabelPlacement,
+    /// What the label says: the key, the energy, both, or both with the
+    /// tempo between them.
+    pub label_content: LabelContent,
+    /// The notation used inside the label. `None` means the same as
+    /// [`TagWriteOptions::key_notation`]; a DJ program can show its key
+    /// field in one notation while the label uses another.
+    pub label_notation: Option<KeyNotation>,
+    /// Camelot and Open Key numbers 1 to 9 are written with a leading
+    /// zero, "05A", in the key field and in the label, so that text
+    /// sorting keeps them together.
+    pub pad_camelot: bool,
     /// The DJ program whose fields are written.
     pub preset: DjSoftware,
     /// Leave a key or tempo the file already has, when it can be read, and
@@ -271,6 +299,9 @@ impl Default for TagWriteOptions {
             key_notation: KeyNotation::default(),
             write_bpm: true,
             label: LabelPlacement::default(),
+            label_content: LabelContent::default(),
+            label_notation: None,
+            pad_camelot: false,
             preset: DjSoftware::default(),
             keep_existing: false,
             skip_low_confidence: false,
@@ -576,7 +607,10 @@ fn plan_from_file(
     }
 
     if let (true, Some(key)) = (write_key, values.key) {
-        let text = options.key_notation.spell(key);
+        let text = match options.pad_camelot {
+            true => options.key_notation.spell_padded(key),
+            false => options.key_notation.spell(key),
+        };
         for field in preset.key_fields(format) {
             wanted.push((field, text.clone(), false));
         }
@@ -642,44 +676,90 @@ fn plan_from_file(
         }
     }
 
-    let label_field = match options.label {
-        LabelPlacement::CommentStart | LabelPlacement::CommentEnd => {
-            Some(format.comment_fields()[0])
-        }
-        LabelPlacement::Grouping => Some(format.grouping_fields()[0]),
-        LabelPlacement::None => None,
+    let replaces_label = options.label == LabelPlacement::CommentReplace;
+    let label_values = TagValues {
+        key: label_key,
+        ..values
     };
-    let label = label::label_text(label_key, values.energy, options.key_notation);
-    let at_end = options.label == LabelPlacement::CommentEnd;
-    // In a WAV file the label also goes into the comment of the RIFF INFO
-    // list, which is where rekordbox reads a WAV file's comment.
-    let in_info_list = matches!(
-        options.label,
-        LabelPlacement::CommentStart | LabelPlacement::CommentEnd
-    ) && file.has_info_list();
-    let label_fields = label_field
-        .into_iter()
-        .chain(in_info_list.then_some(riff_info::COMMENT));
-    for field in label_fields {
-        let Some(label) = &label else {
-            break;
-        };
-        let current = file.get(field)?;
-        // A label already there is about a key that was left alone, so it
-        // is not rewritten with the key missing.
-        let has_label = current.as_deref().is_some_and(|text| {
-            let (leading, _, trailing) = label::split_labels(text);
-            leading.is_some() || trailing.is_some()
-        });
-        if key_left_out && has_label {
-            continue;
+    let label = label::label_text(label_values, options);
+    // The field the label is written into, the RIFF INFO field it is also
+    // written into in a WAV file that has an INFO list, and whether the
+    // label goes after the text already there.
+    let (label_field, info_field, at_end) = match options.label {
+        LabelPlacement::TitleStart => (format.title_fields()[0], riff_info::TITLE, false),
+        LabelPlacement::TitleEnd => (format.title_fields()[0], riff_info::TITLE, true),
+        LabelPlacement::ArtistStart => (format.artist_fields()[0], riff_info::ARTIST, false),
+        LabelPlacement::CommentStart => (format.comment_fields()[0], riff_info::COMMENT, false),
+        LabelPlacement::CommentEnd => (format.comment_fields()[0], riff_info::COMMENT, true),
+        LabelPlacement::CommentReplace => (format.comment_fields()[0], riff_info::COMMENT, false),
+        LabelPlacement::Grouping => (format.grouping_fields()[0], "", false),
+        LabelPlacement::None => ("", "", false),
+    };
+    // Every field a write of any placement touches, the fields of the
+    // other placements included: a label left in one of them by an
+    // earlier write is taken out of it, so a field never holds two.
+    let all_label_fields: [&str; 4] = [
+        format.title_fields()[0],
+        format.artist_fields()[0],
+        format.comment_fields()[0],
+        format.grouping_fields()[0],
+    ];
+    // In a WAV file the label also goes into the matching RIFF INFO value,
+    // which is where rekordbox reads a WAV file's comment, title and
+    // artist.
+    let in_info_list = !info_field.is_empty() && file.has_info_list();
+    // The field the label is written into, and every field an earlier
+    // write of another placement could have left a label in, the RIFF INFO
+    // values of a WAV file included. Only the target is written a new
+    // label; the others only give up an earlier one, so no field holds
+    // two labels. With no placement, no field is touched.
+    let mut fields: Vec<&str> = Vec::new();
+    if options.label != LabelPlacement::None {
+        fields.push(label_field);
+        for field in all_label_fields {
+            if !fields.contains(&field) {
+                fields.push(field);
+            }
         }
-        let new = label::with_label(label, current.as_deref(), at_end);
+        if file.has_info_list() {
+            fields.extend([riff_info::TITLE, riff_info::ARTIST, riff_info::COMMENT]);
+        }
+    }
+    for field in fields {
+        let current = file.get(field)?;
+        // The label written here goes into the target field, and in a
+        // WAV file into its RIFF INFO value as well. Every other field
+        // only gives up the label an earlier write left there.
+        let is_target = field == label_field || (in_info_list && field == info_field);
+        let (has_label, own_text) = match &current {
+            Some(text) => {
+                let (leading, own, trailing) = label::split_labels(text);
+                (leading.is_some() || trailing.is_some(), own.to_string())
+            }
+            None => (false, String::new()),
+        };
+        let Some(label) = &label else {
+            continue;
+        };
+        // A label already there is about a key that was left alone, so
+        // it is not rewritten with the key missing.
+        let new = if is_target {
+            if key_left_out && has_label && !replaces_label {
+                continue;
+            }
+            label::with_label(label, current.as_deref(), at_end, replaces_label)
+        } else if has_label {
+            // Another field gives up the label an earlier write left
+            // there; the text the user wrote stays.
+            own_text
+        } else {
+            continue;
+        };
         if current.as_deref() != Some(new.as_str()) {
             changes.push(FieldChange {
                 field: field.to_string(),
                 current,
-                new: Some(new),
+                new: (!new.is_empty()).then_some(new),
             });
         }
     }
@@ -867,6 +947,7 @@ fn same_bpm(current: &str, new: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::key::Mode;
 
     #[test]
     fn tempo_is_whole_unless_fractions_are_wanted() {
@@ -898,5 +979,99 @@ mod tests {
         assert!(same_bpm("127,5", "127.5"));
         assert!(same_bpm("128,00", "128"));
         assert!(!same_bpm("127,5", "128"));
+    }
+
+    /// A copy of one of the fixtures, so that a write can be planned for
+    /// it without touching the fixture itself.
+    fn scratch_copy(fixture: &str, name: &str) -> PathBuf {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(fixture);
+        let path = std::env::temp_dir().join(format!(
+            "euphoria-mod-plans-{}-{name}-{fixture}",
+            std::process::id()
+        ));
+        std::fs::copy(source, &path).expect("the fixture is copied");
+        path
+    }
+
+    fn a_minor_with_energy(energy: u8) -> TagValues {
+        TagValues {
+            key: Some(Key::new(9, Mode::Minor)),
+            bpm: None,
+            energy: Some(energy),
+            ..TagValues::default()
+        }
+    }
+
+    /// The placement options of a write that writes nothing else.
+    fn label_options(placement: LabelPlacement) -> TagWriteOptions {
+        TagWriteOptions {
+            write_bpm: false,
+            label: placement,
+            ..TagWriteOptions::default()
+        }
+    }
+
+    /// The new value of the change to `field`, if the plan has one.
+    fn written<'a>(plan: &'a WritePlan, field: &str) -> Option<Option<&'a str>> {
+        plan.changes()
+            .iter()
+            .find(|change| change.field == field)
+            .map(|change| change.new.as_deref())
+    }
+
+    #[test]
+    fn each_placement_writes_the_label_into_its_own_field() {
+        let cases: [(LabelPlacement, &str, Option<&str>); 8] = [
+            (LabelPlacement::TitleStart, "TIT2", Some("8A - Energy 7")),
+            (LabelPlacement::TitleEnd, "TIT2", Some("8A - Energy 7")),
+            (LabelPlacement::ArtistStart, "TPE1", Some("8A - Energy 7")),
+            (LabelPlacement::CommentStart, "COMM", Some("8A - Energy 7")),
+            (LabelPlacement::CommentEnd, "COMM", Some("8A - Energy 7")),
+            (
+                LabelPlacement::CommentReplace,
+                "COMM",
+                Some("8A - Energy 7"),
+            ),
+            (LabelPlacement::Grouping, "TIT1", Some("8A - Energy 7")),
+            (LabelPlacement::None, "TIT2", None),
+        ];
+        for (placement, field, expected) in cases {
+            let path = scratch_copy("sine-440hz-mono.mp3", "placement");
+            let plan = plan_write(&path, a_minor_with_energy(7), &label_options(placement))
+                .expect("the write is planned");
+            assert_eq!(written(&plan, field), expected.map(Some), "{placement:?}");
+        }
+    }
+
+    #[test]
+    fn a_label_written_into_one_field_is_taken_out_when_it_moves() {
+        let path = scratch_copy("sine-440hz-mono.mp3", "moved");
+        let values = a_minor_with_energy(7);
+        apply_plan(&plan_write(&path, values, &label_options(LabelPlacement::TitleStart)).unwrap())
+            .expect("the write is applied");
+        let plan = plan_write(&path, values, &label_options(LabelPlacement::CommentStart)).unwrap();
+        assert_eq!(written(&plan, "TIT2"), Some(None));
+        assert_eq!(written(&plan, "COMM"), Some(Some("8A - Energy 7")));
+    }
+
+    #[test]
+    fn the_pad_camelot_option_pads_the_key_field_and_the_label() {
+        let path = scratch_copy("sine-440hz-mono.mp3", "padded");
+        let values = TagValues {
+            key: Some(Key::new(10, Mode::Minor)),
+            ..a_minor_with_energy(7)
+        };
+        let options = TagWriteOptions {
+            pad_camelot: true,
+            label: LabelPlacement::TitleStart,
+            write_bpm: false,
+            ..TagWriteOptions::default()
+        };
+        let plan = plan_write(&path, values, &options).expect("the write is planned");
+        assert_eq!(written(&plan, "TKEY"), Some(Some("03A")));
+        assert_eq!(written(&plan, "TIT2"), Some(Some("03A - Energy 7")));
     }
 }

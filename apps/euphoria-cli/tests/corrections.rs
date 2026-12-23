@@ -390,7 +390,7 @@ fn corrections_export_writes_one_line_per_correction_named_by_content_and_no_pat
     let lines = export_lines(&exported.stdout);
     assert_eq!(lines.len(), 1);
     let line = &lines[0];
-    assert_eq!(line["schema_version"], 2);
+    assert_eq!(line["schema_version"], 3);
     assert_eq!(
         line["content_hash"],
         ContentHash::of_file(&track)

@@ -260,10 +260,14 @@ impl Track {
         self.correction.key.or_else(|| self.detected_key())
     }
 
-    /// The tempo of the track: the one the user set, or the detected one in
-    /// the tempo range on show.
+    /// The tempo of the track: the one the user set, with a tempo or a
+    /// grid, or the detected one in the tempo range on show.
     pub(crate) fn bpm(&self) -> Option<f32> {
-        self.correction.bpm.or_else(|| self.detected_bpm())
+        self.correction
+            .grid
+            .map(|grid| grid.bpm as f32)
+            .or(self.correction.bpm)
+            .or_else(|| self.detected_bpm())
     }
 
     /// How the key field of the tags compares with the key of the track,
@@ -294,16 +298,27 @@ impl Track {
         self.analysis().and_then(|analysis| analysis.bpm)
     }
 
-    /// Where the beats and bars fall, while the tempo is the detected one:
-    /// the grid was fitted to that tempo, and a tempo the user set has none.
+    /// Where the beats and bars fall: the grid the user set, or the
+    /// detected one while the tempo is the detected one, since that grid
+    /// was fitted to it and a tempo the user set has none.
     pub(crate) fn beat_grid(&self) -> Option<BeatGrid> {
+        if let Some(grid) = self.correction.corrected_grid() {
+            return self.analysis().map(|_| grid);
+        }
         self.analysis()
             .and_then(|analysis| analysis.beat_grid)
             .filter(|_| self.correction.bpm.is_none())
     }
 
+    /// True when the cues analysis placed still fit the track's grid: a
+    /// tempo the user set drops them, and a grid the user set moves them.
+    fn keeps_automatic_cues(&self) -> bool {
+        self.correction.bpm.is_none() || self.correction.grid.is_some()
+    }
+
     /// The cues of the track: the user's set when there is one, and
-    /// otherwise those analysis placed on the grid of the detected tempo.
+    /// otherwise those analysis placed on the grid, moved with the grid
+    /// the user set.
     /// A user's cue past the end of the analyzed track is left out, the
     /// same rule as [`TrackCues::of`]; until the track has an analysis
     /// every cue of the set is shown, to be dropped once the length is
@@ -314,8 +329,8 @@ impl Track {
             .map(|analysis| f64::from(analysis.duration_seconds));
         match (&self.edited_cues, self.analysis()) {
             (Some(edited), _) => TrackCues::within(edited.clone(), duration.unwrap_or(f64::NAN)),
-            (None, Some(analysis)) if self.correction.bpm.is_none() => {
-                TrackCues::automatic(&analysis.cues)
+            (None, Some(analysis)) if self.keeps_automatic_cues() => {
+                TrackCues::automatic(&self.correction.moved_cues(analysis))
             }
             (None, _) => TrackCues::automatic(&[]),
         }
@@ -333,9 +348,11 @@ impl Track {
                     .filter(|cue| duration <= 0.0 || cue.seconds <= duration)
                     .count()
             }
-            None if self.correction.bpm.is_none() => {
-                analysis.cues.len().min(euphoria_core::HotCue::ALL.len())
-            }
+            None if self.keeps_automatic_cues() => self
+                .correction
+                .moved_cues(analysis)
+                .len()
+                .min(euphoria_core::HotCue::ALL.len()),
             None => 0,
         })
     }

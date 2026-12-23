@@ -24,6 +24,8 @@ pub(crate) const SLIDE_DISTANCE: f32 = 10.0;
 pub(crate) enum ToastAction {
     /// Puts back the tags the last write replaced.
     UndoTagWrite,
+    /// Puts back the correction the last grid edit replaced.
+    UndoGridCorrection,
     /// Shows the file or folder that was written in the file manager.
     Reveal(PathBuf),
 }
@@ -31,13 +33,16 @@ pub(crate) enum ToastAction {
 impl ToastAction {
     pub(crate) fn label(&self) -> &'static str {
         match self {
-            ToastAction::UndoTagWrite => "Undo",
+            ToastAction::UndoTagWrite | ToastAction::UndoGridCorrection => "Undo",
             ToastAction::Reveal(_) => crate::reveal::show_label(),
         }
     }
 
     pub(crate) fn is_undo(&self) -> bool {
-        matches!(self, ToastAction::UndoTagWrite)
+        matches!(
+            self,
+            ToastAction::UndoTagWrite | ToastAction::UndoGridCorrection
+        )
     }
 }
 

@@ -244,6 +244,7 @@ fn label_placements() {
             VirtualDjOptions {
                 label,
                 label_notation,
+                ..VirtualDjOptions::default()
             },
         )
         .document
