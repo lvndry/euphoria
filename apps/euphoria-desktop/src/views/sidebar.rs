@@ -21,14 +21,8 @@ use crate::library::LibraryFilter;
 use crate::panels::SIDEBAR_WIDTH;
 use crate::rescan::{RESCAN_FOLDER_ITEM, RESCAN_TOOLTIP};
 use crate::theme::Palette;
+use crate::views::section_label;
 use crate::views::{GAP_SMALL, GAP_TIGHT, RADIUS_MEDIUM, RADIUS_SMALL};
-use crate::views::{LABEL_TEXT_SIZE, section_label};
-
-const PRIVACY_NOTE: &str = if cfg!(target_os = "macos") {
-    "Works offline. Your files stay on this Mac."
-} else {
-    "Works offline. Your files stay on this computer."
-};
 
 /// Height of every row of the sidebar.
 const ROW_HEIGHT: f32 = 28.0;
@@ -170,14 +164,6 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> Di
         )
         .child(folder_tree(app, &palette, cx))
         .child(crate::views::playlists::sidebar_section(app, cx))
-        .child(
-            div()
-                .flex_shrink_0()
-                .p(px(8.0))
-                .text_size(LABEL_TEXT_SIZE)
-                .text_color(palette.text_tertiary)
-                .child(PRIVACY_NOTE),
-        )
 }
 
 /// The button that looks through the folders again. It dims and does

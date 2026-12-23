@@ -5,7 +5,7 @@ description: Find the key, BPM and energy of every track in your music collectio
 
 # Euphoria
 
-Euphoria finds the key and tempo of every track in your music library and rates its energy, so you can mix harmonically, match tempos and shape a set without guessing. It is free, open source and works fully offline: no account, no activation, and your music never leaves your computer.
+Euphoria finds the key and tempo of every track in your music library and rates its energy, so you can mix harmonically, match tempos and shape a set without guessing. It is free and open source, with no account and no activation.
 
 It is an open alternative to paid harmonic mixing tools such as Mixed In Key.
 

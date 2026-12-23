@@ -12,7 +12,7 @@ Euphoria reads audio files and writes tags to them. Problems worth reporting inc
 
 - a crafted audio file that crashes Euphoria, corrupts other files, or runs code,
 - a tag write that damages audio data or touches files outside what the user selected,
-- any network access, since Euphoria is meant to work fully offline.
+- any network access other than the desktop app's check for a newer release and the one time download of the stem separation models.
 
 ## Supported versions
 
