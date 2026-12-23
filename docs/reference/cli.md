@@ -802,12 +802,13 @@ Layer over Low Tide  8A  124.0 BPM  energy 6
 | `--limit <COUNT>` | How many ideas to list. Defaults to 10. |
 | `--json` | Print JSON instead of text. |
 | `--key-notation <NOTATION>` | How keys are written. |
+| `--lineup` | Print where the vocals of the top idea, or of the rendered pair, line up over the other track, as [Line up the vocal](../guides/mashups.md#line-up-the-vocal) of the desktop app does. Needs both tracks in the stem cache; without them a note says so and no lineups are printed. |
 
 The analysis options of [`euphoria analyze`](#options) also apply: `--jobs`, `--no-cache`, `--reanalyze` and `--tempo-range`.
 
 Each idea has the key and name of the track, then one line per reason: the key, with the shift B needs; the stretch; how the stems layer, or that they were not compared; and the energy change. A note on standard error says why a list is empty or short, and when A has no stems.
 
-The JSON object has `schema_version` (1), `track` (path, artist, title, genre, key, key_name, bpm, energy and `has_stems`), `part` (the part chosen for A, or `null`) and `ideas`: one object per idea with `rank` from 1, the same fields as `track`, `shift_semitones`, `shifted_key`, `key_move` (as in `next`), `tempo_percent`, `tempo_scaling` (`direct`, `half` or `double`), `energy_change`, `stems` and `reasons` (the sentences). `stems` is `null` when either track has no stems, and otherwise has the part of each track in `a` and `b`, `overlap_percent` and `muted_vocals` (the track whose own vocals are muted, or `null`).
+The JSON object has `schema_version` (1), `track` (path, artist, title, genre, key, key_name, bpm, energy and `has_stems`), `part` (the part chosen for A, or `null`), `lineups` and `ideas`: one object per idea with `rank` from 1, the same fields as `track`, `shift_semitones`, `shifted_key`, `key_move` (as in `next`), `tempo_percent`, `tempo_scaling` (`direct`, `half` or `double`), `energy_change`, `stems` and `reasons` (the sentences). `stems` is `null` when either track has no stems, and otherwise has the part of each track in `a` and `b`, `overlap_percent` and `muted_vocals` (the track whose own vocals are muted, or `null`). `lineups` is empty without `--lineup`; each object has `vocal_side` (`a` or `b`), `vocal_start_bar`, `instrumental_start_bar`, `bars`, `sung_bars`, `clash_bars`, `phrase_aligned` and `score`, bars counted from 0 at the first downbeat.
 
 ### Render a pair
 
@@ -820,7 +821,7 @@ The JSON object has `schema_version` (1), `track` (path, artist, title, genre, k
 
 Each track starts at its first downbeat, or at its start without a beat grid. B is stretched to A's tempo, at half or double when that is closer, and shifted; A plays as it is. The file is 24 bit stereo at 44.1 kHz and lasts until the longer layer ends; when the two would clip together the whole file is turned down to 1 dB below full scale, and a note says by how much. The tracks are only read, and an output that is one of them is refused.
 
-Standard output says where the file is and how long it lasts, then one line per track: the part it plays, its shift, its speed and where it starts. With `--json` it is an object with `schema_version` (1), `path`, `seconds`, `turned_down_db`, and `a` and `b`, each with the track fields above plus `part`, `shift_semitones`, `rate` and `start_seconds`.
+Standard output says where the file is and how long it lasts, then one line per track: the part it plays, its shift, its speed and where it starts. With `--json` it is an object with `schema_version` (1), `path`, `seconds`, `turned_down_db`, and `a` and `b`, each with the track fields above plus `part`, `shift_semitones`, `rate` and `start_seconds`, and `lineups` as above, empty without `--lineup`.
 
 The exit status is 0 when the list or the file was made, even an empty list, and 1 when a track could not be analyzed, has no tempo for a render, the output exists without `--force`, does not end in `.wav` or is one of the tracks.
 

@@ -2456,6 +2456,7 @@ impl EuphoriaApp {
         if self.decks.is_open {
             self.scan_for_stems(cx);
         }
+        self.refresh_mashup_lineups(cx);
         cx.notify();
     }
 
