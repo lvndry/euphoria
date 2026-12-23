@@ -154,20 +154,28 @@ The preview lists what was left out and why. In the library, `plan_write` takes 
 
 ### Label
 
-The energy rating has no tag field of its own that DJ programs read. It is written, with the key, as a label such as `8A - Energy 7` in the comment or the grouping. The label takes the key notation of the key field. A track without a key gets `Energy 7`, a track without an energy rating gets `8A`, and a track with neither gets no label.
+The energy rating has no tag field of its own that DJ programs read. It is written, with the key, as a label such as `8A - Energy 7` in the title, the artist, the comment or the grouping. The label takes the key notation of the key field, or another one chosen for the label alone. A track without a key gets `Energy 7`, a track without an energy rating gets `8A`, and a track with neither gets no label.
 
-| Placement | Result for a comment `warm up` |
+The label can say less than the key and the energy. The content choice offers: the key and the energy (`8A - Energy 7`, the default), the key only (`8A`), the energy only (`Energy 7`), or the key, the tempo and the energy (`8A - 124 - Energy 7`, the tempo rounded to a whole number like the tempo field). A DJ program can also show the key field in one notation while the label uses another; without that choice the label follows the key field. And Camelot numbers 1 to 9 can take a leading zero, `05A`, in the key field and in the label, so that a program sorting the tag as text keeps them together.
+
+| Placement | Result for a title `Test Tone`, an artist `Sine Wave` and a comment `warm up` |
 | --- | --- |
+| Front of the title | `8A - Energy 7 - Test Tone`. The DJ program shows this as the track's title, so the key and energy are read at a glance. |
+| End of the title | `Test Tone - 8A - Energy 7` |
+| Front of the artist | `8A - Energy 7 - Sine Wave` |
 | Front of the comment (the default with a DJ preset) | `8A - Energy 7 - warm up` |
 | End of the comment | `warm up - 8A - Energy 7` |
+| Replace the comment | The comment becomes only `8A - Energy 7`. |
 | Front of the grouping | The comment is not touched. |
-| None (the default with the generic preset) | Neither field is touched, and the energy is not written. |
+| None (the default with the generic preset) | No field is touched, and the energy is not written. |
+
+The title and artist placements write into the title and artist fields (`TIT2` and `TPE1`, the MP4 and Vorbis equivalents), which change what the DJ program shows as the title and the artist. When the field is empty, the label is written alone. Writing in another field again takes the label out of the field it was in, so the library never holds the same label twice.
 
 The text the field already holds is kept, separated from the label by ` - `. An empty field holds the label alone.
 
 The label carries no marker, so one written earlier is recognised by its form:
 
-- A label is a Camelot code (`8A`), an energy rating (`Energy 7`), or a key followed by an energy rating (`8A - Energy 7`, `Am - Energy 7`, `1m - Energy 7`). The Camelot and Open Key numbers run from 1 to 12 and the energy from 1 to 10, without a leading zero.
+- A label is a Camelot code (`8A`), an energy rating (`Energy 7`), or a key followed by an energy rating, a tempo, or both (`8A - Energy 7`, `Am - Energy 7`, `1m - Energy 7`, `8A - 124 - Energy 7`, `8A - 124`). The Camelot and Open Key numbers run from 1 to 12 and the energy from 1 to 10, with or without the leading zero the padding writes; the tempo runs from 30 to 999.
 - It counts only at the end of the field it is written at, next to ` - ` or filling the field.
 - A label found there is replaced, so writing again never leaves two. A label in the same form from another program is replaced too.
 - A musical key name or an Open Key code without an energy rating is not taken for a label, because a comment such as `A - side` or `1m - long intro` begins the same way. Writing the same label twice still changes nothing, whatever its form.
@@ -175,12 +183,16 @@ The label carries no marker, so one written earlier is recognised by its form:
 - Everything else is your own text and is kept: `8A-side remix`, `Am - my favourite`, `High Energy 7`, `Energy 11 - intro`.
 - A comment of your own that starts with a bare Camelot code and ` - `, such as `8A - my note`, cannot be told apart from a label, and its code is replaced.
 
-A label is never moved between the comment and the grouping: only the field of the chosen placement is read and written.
+When the placement changes between two writes, the label is taken out of the field it was in and written into the new one, so a field never keeps a stale label.
 
 | Target | ID3v2 | MP4 | Vorbis comments |
 | --- | --- | --- | --- |
+| Title | `TIT2` | `©nam` | `TITLE` |
+| Artist | `TPE1` | `©ART` | `ARTIST` |
 | Comment | `COMM` with an empty description, and in WAV also the RIFF INFO `ICMT` | `©cmt` | `COMMENT` |
 | Grouping | `TIT1` | `©grp` | `GROUPING` |
+
+In a WAV file the label goes into the matching RIFF INFO value as well, which is where rekordbox reads a WAV file's title, artist and comment.
 
 An existing ID3v2 comment keeps its language. Comments with a description belong to other programs and are not touched.
 

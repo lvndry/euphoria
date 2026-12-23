@@ -358,6 +358,8 @@ mod tests {
             "8A 114bpm",
             "a minor 114",
             "8A - Energy 7",
+            "08A",
+            "08A - Energy 7",
             "8A/Am",
             "Am/8A",
             "  Am  ",

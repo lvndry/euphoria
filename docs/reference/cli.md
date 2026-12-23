@@ -488,8 +488,10 @@ Tracks are matched by the path Engine DJ stores. It refuses to write while Engin
 | Option | Effect |
 | --- | --- |
 | `--library <FOLDER>` | The `Engine Library` folder. `Music/Engine Library` in your home folder when not given. |
-| `--label <WHERE>` | Where the key and energy label goes in the comment: `comment-start` (the default), `comment-end` or `none`. |
+| `--label <WHERE>` | Where the key and energy label goes: `comment-start` (the default), `comment-end`, `comment-replace`, `grouping` or `none`. The title, artist and comment placements of the file writes are refused, with an error naming these values. |
 | `--key-notation <NOTATION>` | `camelot` (the default), `musical` or `open-key`, for the label. |
+| `--label-content <WHAT>` | What the label says: `key-energy` (the default), `key`, `energy` or `key-tempo-energy`. |
+| `--pad-camelot` | Write Camelot numbers 1 to 9 in the label with a leading zero, `05A`. |
 | `--beat-grid` | A constant grid from each track's first downbeat, on tracks Engine DJ has analysed, except grids rated low confidence. |
 | `--cues` | Hot cues 1 to 8 at each track's sections, on tracks Engine DJ has analysed and that have no hot cues of their own. Needs `--beat-grid`. |
 | `--cue-colors <COLOURS>` | `energy` (the default) gives each cue analysis placed the Engine DJ pad colour nearest to the [energy of its section](../concepts/accuracy.md#energy-of-each-cue); `fixed` gives each cue the colour of its pad. Needs `--cues`. |
@@ -514,7 +516,9 @@ Songs are matched by path, and only songs the database holds are changed. Every 
 | Option | Effect |
 | --- | --- |
 | `--database <FILE>` | The `database.xml` to update. Found in your home folder when not given; tracks on another drive are in `VirtualDJ/database.xml` on that drive. |
-| `--label <WHERE>` | Where the key and energy label goes: `comment-start` (the default), `comment-end`, `grouping` or `none`. The text already there is kept. |
+| `--label <WHERE>` | Where the key and energy label goes: `comment-start` (the default), `comment-end`, `comment-replace`, `grouping` or `none`. The title, artist and comment placements of the file writes are refused, with an error naming these values. The text already there is kept. |
+| `--label-content <WHAT>` | What the label says: `key-energy` (the default), `key`, `energy` or `key-tempo-energy`. |
+| `--pad-camelot` | Write Camelot numbers 1 to 9 in the label with a leading zero, `05A`. |
 | `--key-notation <NOTATION>` | `camelot` (the default), `musical` or `open-key`, for the label. The `Key` attributes are musical names, which VirtualDJ shows in its own notation. |
 | `--beat-grid` | The grid anchor at each track's first downbeat, except grids rated low confidence. |
 | `--cues` | Hot cues 1 to 8 at each track's sections, on tracks whose grid is written, for songs with no cues of their own. Needs `--beat-grid`. |
@@ -852,7 +856,10 @@ hint: To put the old tags back, run `euphoria tags undo`.
 | `--key-notation <NOTATION>` | `camelot` (the default) writes keys such as `8A`, `musical` writes keys such as `Am`, `open-key` writes keys such as `1m`. Applies to the key field and to the label. |
 | `--no-tempo` | Leave the tempo field alone. |
 | `--tempo` | Write the tempo with the `serato` preset, which leaves it out otherwise. Cannot be combined with `--no-tempo`. |
-| `--label <WHERE>` | Where the key and energy label, such as `8A - Energy 7`, goes: `comment-start`, `comment-end`, `grouping`, or `none` to write no label. The text already in the field is kept. The default is `none` with the `generic` preset and `comment-start` with a DJ program's preset. Before this changed, `comment-start` was the default for every preset. When the label is off and files would change, a line `hint: the energy is not written. Add --label comment-start to write "8A - Energy 7".` says how to turn it on. |
+| `--label <WHERE>` | Where the key and energy label, such as `8A - Energy 7`, goes: `title-start`, `title-end`, `artist-start`, `comment-start`, `comment-end`, `comment-replace`, `grouping`, or `none` to write no label. The title and artist placements change what the DJ program shows as the title or the artist, since the label goes into that field. The text already in the field is kept, except with `comment-replace`. The default is `none` with the `generic` preset and `comment-start` with a DJ program's preset. Before this changed, `comment-start` was the default for every preset. When the label is off and files would change, a line `hint: the energy is not written. Add --label comment-start to write "8A - Energy 7".` says how to turn it on. |
+| `--label-content <WHAT>` | What the label says: `key-energy` (the default), `key`, `energy` or `key-tempo-energy`, the last reading `8A - 124 - Energy 7` with the tempo as a whole number. |
+| `--label-key-notation <NOTATION>` | `camelot`, `musical` or `open-key`, for the key inside the label, in another notation than the key field. Without it the label uses `--key-notation`. |
+| `--pad-camelot` | Write Camelot and Open Key numbers 1 to 9 with a leading zero, `05A`, in the key field and in the label, so that text sorting keeps them together. |
 | `--overwrite` | Replace a key or tempo the file already has. Without it, one that can be read is kept, unless an earlier `tags write` wrote it and it is unchanged. The preview lists each one kept. |
 | `--include-low-confidence` | Also write a key or tempo rated low confidence. Without it, those are left out and listed. A key or tempo you corrected counts as high confidence. |
 | `--preset <PROGRAM>` | The DJ program whose tag fields are written: `generic` (the default), `rekordbox`, `serato`, `traktor`, `engine-dj`, `virtualdj` or `mixxx`. See [use Euphoria with your DJ program](../guides/dj-programs.md). |
