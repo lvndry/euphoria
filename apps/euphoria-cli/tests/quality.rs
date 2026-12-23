@@ -142,7 +142,7 @@ fn lists_the_files_to_replace_worst_first_with_why() {
     let library = library();
     let folder = library.path().to_str().expect("UTF-8 path");
     let euphoria = Euphoria::new();
-    let listing = run(&euphoria, &["quality", folder]);
+    let listing = slashed(&run(&euphoria, &["quality", folder]));
     let lines: Vec<&str> = listing.lines().collect();
     assert_eq!(lines[0], SUMMARY, "{listing}");
     let blocks: Vec<&[&str]> = lines[1..].split(|line| line.is_empty()).skip(1).collect();
@@ -241,11 +241,11 @@ fn json_lists_every_track_with_all_and_the_counts() {
         ]
     );
     let tracks = document["tracks"].as_array().expect("tracks");
-    let order: Vec<(&str, &str, bool)> = tracks
+    let order: Vec<(String, &str, bool)> = tracks
         .iter()
         .map(|track| {
             (
-                track["relative_path"].as_str().expect("a path"),
+                slashed(track["relative_path"].as_str().expect("a path")),
                 track["verdict"].as_str().expect("a verdict"),
                 track["to_replace"].as_bool().expect("a flag"),
             )
@@ -254,11 +254,15 @@ fn json_lists_every_track_with_all_and_the_counts() {
     assert_eq!(
         order,
         [
-            ("truncated.wav", "lossless", true),
-            ("Crate/fake lossless.wav", "likely-reencoded", true),
-            ("Crate/128k.mp3", "weak-on-a-big-system", true),
-            ("clean.wav", "lossless", false),
-            ("clipped.wav", "lossless", false),
+            ("truncated.wav".to_string(), "lossless", true),
+            (
+                "Crate/fake lossless.wav".to_string(),
+                "likely-reencoded",
+                true
+            ),
+            ("Crate/128k.mp3".to_string(), "weak-on-a-big-system", true),
+            ("clean.wav".to_string(), "lossless", false),
+            ("clipped.wav".to_string(), "lossless", false),
         ]
     );
     let clipped = &tracks[4];
@@ -305,11 +309,11 @@ fn the_threshold_moves_with_min() {
         &["quality", "--json", "--min", "reencoded", folder],
     );
     assert_eq!(document["threshold"], "likely-reencoded");
-    let listed: Vec<&str> = document["tracks"]
+    let listed: Vec<String> = document["tracks"]
         .as_array()
         .expect("tracks")
         .iter()
-        .map(|track| track["relative_path"].as_str().expect("a path"))
+        .map(|track| slashed(track["relative_path"].as_str().expect("a path")))
         .collect();
     assert_eq!(listed, ["truncated.wav", "Crate/fake lossless.wav"]);
 }
@@ -339,7 +343,7 @@ fn writes_a_csv_file_and_a_playlist_of_the_files_to_replace() {
         "{messages}"
     );
 
-    let csv = std::fs::read_to_string(&csv_file).expect("the CSV file is written");
+    let csv = slashed(&std::fs::read_to_string(&csv_file).expect("the CSV file is written"));
     let rows: Vec<&str> = csv.split("\r\n").collect();
     assert_eq!(
         rows[0],
@@ -386,7 +390,7 @@ fn writes_a_csv_file_and_a_playlist_of_the_files_to_replace() {
             .zip(["truncated.wav", "Crate/fake lossless.wav", "Crate/128k.mp3"])
     {
         assert!(Path::new(path).is_absolute(), "{path}");
-        assert!(path.ends_with(name), "{path}");
+        assert!(slashed(path).ends_with(name), "{path}");
     }
 
     let again = euphoria.run(&[
@@ -421,4 +425,10 @@ fn the_analyze_quality_filter_still_lists_by_verdict() {
     listed.sort_unstable();
     assert_eq!(listed.len(), 2, "{tracks}");
     assert!(listed[0].ends_with("128k.mp3") && listed[1].ends_with("fake lossless.wav"));
+}
+
+/// `text` with Windows path separators written as `/`, so one expectation
+/// holds on every platform: the command prints paths in the platform's form.
+fn slashed(text: &str) -> String {
+    text.replace('\\', "/")
 }

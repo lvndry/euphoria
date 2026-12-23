@@ -177,6 +177,15 @@ fn shuffling_keeps_the_same_ideas_in_another_order(cx: &mut TestAppContext) {
     let mut sorted_ranked = ranked.clone();
     sorted_ranked.sort();
     assert_eq!(sorted_shuffled, sorted_ranked, "the same ideas");
+
+    cx.update(|cx| {
+        view.update(cx, |app, cx| {
+            app.load_mashup_idea(0, cx);
+            app.refresh_mashup_ideas();
+            assert_eq!(app.decks.idea_index, Some(0));
+            assert_eq!(app.decks.view(DeckId::B).track_index, Some(shuffled[0]));
+        })
+    });
 }
 
 /// Four copies of a stereo test file in `folder`, standing for separated

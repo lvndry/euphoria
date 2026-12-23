@@ -12,9 +12,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use euphoria_core::harmony::transition::TrackLanes;
 use euphoria_core::harmony::{
-    BpmRange, EnergyDirection, EnergyRange, MashupOptions, MixOptions, Relation, StemPairing,
-    next_tracks_favoring,
+    BpmRange, EnergyDirection, EnergyRange, Lineup, MashupOptions, MixOptions, Relation, Side,
+    StemPairing, next_tracks_favoring,
 };
 use euphoria_core::stems::StemFiles;
 use euphoria_core::{SectionCue, TrackAnalysis};
@@ -430,6 +431,19 @@ pub(crate) struct Decks {
     pub(crate) idea_index: Option<usize>,
     /// The seed the idea order was shuffled with, 0 for the ranked order.
     pub(crate) idea_seed: u64,
+    /// Where the mashup on the two decks lines up, best first: where the
+    /// vocals of the vocal track start over the other track.
+    pub(crate) lineups: Vec<Lineup>,
+    /// Which deck carries the vocal track of the lineups.
+    pub(crate) lineup_side: Side,
+    /// The lineup chosen, as an index into `lineups`.
+    pub(crate) selected_lineup: Option<usize>,
+    /// The lanes of the two mashup tracks the lineups were measured on,
+    /// the instrumental first.
+    pub(crate) lineup_lanes: Option<Arc<(TrackLanes, TrackLanes)>>,
+    /// Counts lineup refreshes, so a measurement that finishes after the
+    /// decks changed is dropped.
+    pub(crate) lineup_generation: u64,
     /// The stems found in the cache, and how they sound.
     pub(crate) stem_library: StemLibrary,
     /// Which decks the user set to a part by hand, so the other deck
@@ -525,6 +539,11 @@ impl Default for Decks {
             ideas: Vec::new(),
             idea_index: None,
             idea_seed: 0,
+            lineups: Vec::new(),
+            lineup_side: Side::Candidate,
+            selected_lineup: None,
+            lineup_lanes: None,
+            lineup_generation: 0,
             stem_library: StemLibrary::default(),
             pairing: StemPairing::default(),
             stem_fader_bounds: Default::default(),
@@ -841,6 +860,7 @@ impl EuphoriaApp {
             self.refresh_suggestions();
         }
         self.decks.plan_window = 0;
+        self.refresh_mashup_lineups(cx);
         self.request_deck_plan(cx);
         true
     }

@@ -53,6 +53,9 @@ mod focus_loops_ui_tests;
 mod focus_ui_tests;
 mod folder_tree;
 mod format;
+mod grid_editor;
+#[cfg(test)]
+mod grid_editor_ui_tests;
 mod inspector_sections;
 mod journey;
 mod key_by_ear;
@@ -73,6 +76,8 @@ mod logging;
 mod login_item;
 mod logo_motion;
 mod mashup;
+#[cfg(test)]
+mod mashup_lineup_ui_tests;
 #[cfg(test)]
 mod mashup_ui_tests;
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
@@ -215,7 +220,8 @@ use gpui::{
 
 use crate::actions::{
     AddCueAtPlayhead, AddFolder, AddToSet, AnalyzeAgain, BuildSet, CloseFocusView, CopyTrackPath,
-    DoubleLoop, EditTags, ExportLibrary, FocusSearch, HalveLoop, LoadSelectedOnDeckA,
+    DoubleLoop, EditTags, ExportLibrary, FocusSearch, GridBeatBack, GridBeatForward,
+    GridDownbeatHere, GridNudgeBack, GridNudgeForward, HalveLoop, LoadSelectedOnDeckA,
     LoadSelectedOnDeckB, OpenCommandPalette, OpenEuphoria, OpenFocusView, OpenLive, OpenSetBuilder,
     OpenSettings, PlanTransition, PlayNextRow, PlayPaletteTrack, PreviewPlanOnDecks, Quit,
     RescanFolders, ResetColumnWidths, RevealTrack, SavePlanFavorite, SelectAllTracks,
@@ -474,6 +480,11 @@ pub(crate) fn register_commands(window: AnyWindowHandle, view: &Entity<EuphoriaA
         KeyBinding::new("a", AddToSet, Some(SPACE_BAR_CONTEXT)),
         KeyBinding::new("m", ToggleMetronome, Some(SPACE_BAR_CONTEXT)),
         KeyBinding::new("l", ToggleLoop, Some(FOCUS_KEYS_CONTEXT)),
+        KeyBinding::new("d", GridDownbeatHere, Some(FOCUS_KEYS_CONTEXT)),
+        KeyBinding::new("[", GridBeatBack, Some(FOCUS_KEYS_CONTEXT)),
+        KeyBinding::new("]", GridBeatForward, Some(FOCUS_KEYS_CONTEXT)),
+        KeyBinding::new(",", GridNudgeBack, Some(FOCUS_KEYS_CONTEXT)),
+        KeyBinding::new(".", GridNudgeForward, Some(FOCUS_KEYS_CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-left", HalveLoop, Some(FOCUS_KEYS_CONTEXT)),
         #[cfg(target_os = "macos")]
@@ -590,6 +601,17 @@ pub(crate) fn register_commands(window: AnyWindowHandle, view: &Entity<EuphoriaA
     register_view_command::<ToggleLoop>(view, cx, |view, cx| view.toggle_key_loop(cx));
     register_view_command::<HalveLoop>(view, cx, |view, cx| view.resize_loop(0.5, cx));
     register_view_command::<DoubleLoop>(view, cx, |view, cx| view.resize_loop(2.0, cx));
+    register_view_command::<GridDownbeatHere>(view, cx, |view, cx| {
+        view.grid_downbeat_at_playhead(cx);
+    });
+    register_view_command::<GridBeatBack>(view, cx, |view, cx| view.grid_shift_beats(-1, cx));
+    register_view_command::<GridBeatForward>(view, cx, |view, cx| view.grid_shift_beats(1, cx));
+    register_view_command::<GridNudgeBack>(view, cx, |view, cx| {
+        view.grid_nudge(-grid_editor::NUDGE_MILLISECONDS, cx);
+    });
+    register_view_command::<GridNudgeForward>(view, cx, |view, cx| {
+        view.grid_nudge(grid_editor::NUDGE_MILLISECONDS, cx);
+    });
     register_view_command::<UndoCueEdit>(view, cx, |view, cx| view.undo_latest(cx));
     register_view_command::<ToggleMetronome>(view, cx, |view, cx| view.toggle_metronome(cx));
     register_view_command::<ToggleFavorite>(view, cx, |view, cx| {

@@ -118,7 +118,7 @@ pub use cache::{
     analyze_files_cached, analyze_files_cached_observed, clear_cache, default_cache_path,
 };
 pub use confidence::Confidence;
-pub use correction::Correction;
+pub use correction::{Correction, GridCorrection};
 pub use cue_colours::{
     CueColours, ENERGY_COLOUR_STEPS, ENERGY_CUE_COLOURS, energy_cue_colour, energy_step,
 };

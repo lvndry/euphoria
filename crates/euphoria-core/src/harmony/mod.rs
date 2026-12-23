@@ -6,6 +6,7 @@
 //! mashup, and sets ordered along an energy curve.
 
 mod mashup;
+mod mashup_lineup;
 mod mix;
 mod next;
 mod relation;
@@ -18,6 +19,10 @@ pub use mashup::{
     Layering, MashupMatch, MashupOptions, MashupReason, MashupTrack, STEM_BAND_EDGES_HZ,
     STEM_BANDS, Side, StemPairing, StemPart, StemPresence, StemProfile, VOCALS_ONLY, genre_fits,
     mashups_for, next_idea_seed, pair_parts, shuffle_ideas,
+};
+pub use mashup_lineup::{
+    BarState, LINEUP_PHRASE_BARS, Lineup, MAX_LINEUP_BARS, clash_timeline, lineup_line,
+    mashup_lineups,
 };
 pub use mix::{
     BpmRange, DEFAULT_MAX_TEMPO_DIFFERENCE_PERCENT, EnergyRange, MixMatch, MixOptions, MixTrack,

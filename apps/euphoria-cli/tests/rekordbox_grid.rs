@@ -11,8 +11,17 @@ use std::path::Path;
 
 use support::{Euphoria, TemporaryFolder, fixtures_directory};
 
+/// The Location rekordbox writes for `path`: a Windows drive-letter path
+/// becomes `/C:/Users/...` with its backslashes as `/`.
 fn location(path: &Path) -> String {
-    let text = path.to_str().expect("UTF-8 path");
+    let resolved = std::fs::canonicalize(path).expect("the fixture exists");
+    let text = resolved.to_str().expect("UTF-8 path");
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text);
+    let text = if text.as_bytes().get(1) == Some(&b':') {
+        format!("/{}", text.replace('\\', "/"))
+    } else {
+        text.to_string()
+    };
     format!(
         "file://localhost{}",
         text.replace(' ', "%20").replace('&', "&amp;")

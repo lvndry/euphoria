@@ -392,7 +392,7 @@ jobs:
             --test export_library --test energy --test analysis
       - name: Command line integration tests, the suites that need no audio download
         run: |
-          cargo test -p euphoria-cli --locked \
+          cargo test -p euphoria-cli --locked --no-fail-fast \
             --test tags --test tags_set --test tag_key --test export \
             --test playlists --test rekordbox_grid --test corrections --test parity \
             --test plan --test prepare --test cache --test quality --test set_render \

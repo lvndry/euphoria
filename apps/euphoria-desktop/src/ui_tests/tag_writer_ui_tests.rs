@@ -248,25 +248,37 @@ fn opening_settings_discards_a_tag_preview_still_being_planned(cx: &mut TestAppC
     assert!(!scratch.log_directory().exists());
 }
 
-/// Scrolls the settings until the element `id` is at the top of the body.
+/// Scrolls the settings until the element `id` is at the top of the body,
+/// or as far as the body scrolls. A scroll stops at the end the last frame
+/// measured, and the next frame can measure a longer body, so it scrolls
+/// again until the element stops moving.
 pub(crate) fn scroll_settings_to(
     window: AnyWindowHandle,
     id: impl Into<gpui::ElementId>,
     cx: &mut TestAppContext,
 ) {
     let id = id.into();
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        let below_top =
-            window.find(id).bounds().top() - window.find("settings-body").bounds().top();
-        window.scroll(
-            "settings-body",
-            gpui::ScrollDelta::Pixels(gpui::point(px(0.0), -below_top)),
-            cx,
-        );
-    })
-    .unwrap();
-    cx.run_until_parked();
+    let mut last_top = None;
+    for _ in 0..4 {
+        let top = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                let top = window.find(id.clone()).bounds().top();
+                let below_top = top - window.find("settings-body").bounds().top();
+                window.scroll(
+                    "settings-body",
+                    gpui::ScrollDelta::Pixels(gpui::point(px(0.0), -below_top)),
+                    cx,
+                );
+                top
+            })
+            .unwrap();
+        cx.run_until_parked();
+        if last_top == Some(top) {
+            break;
+        }
+        last_top = Some(top);
+    }
 }
 
 #[gpui::test]
@@ -283,7 +295,7 @@ fn the_settings_choose_the_program_the_tags_are_written_for_and_are_remembered(
     click(window, ("notation", 2_usize), cx);
     scroll_settings_to(window, ("program", 0_usize), cx);
     click(window, ("program", 1_usize), cx);
-    click(window, ("label-place", 2_usize), cx);
+    click(window, ("label-place", 3_usize), cx);
     cx.update(|cx| {
         let settings = view.read(cx).tag_settings;
         assert_eq!(settings.program, ProgramChoice::Serato);
@@ -961,4 +973,48 @@ fn fitting_a_column_measures_each_distinct_text_once(cx: &mut TestAppContext) {
             .collect();
         assert_eq!(titles.len(), distinct_titles.len());
     });
+}
+
+#[gpui::test]
+fn the_label_content_and_padding_pickers_and_toggle_change_the_in_your_files_preview(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchFolder::new("ui-label-options");
+    let files = scratch.copy_fixtures();
+    let (window, view) = open_taggable_files(&scratch, &files, None, cx);
+    cx.update(|cx| view.update(cx, |app, cx| app.open_settings(cx)));
+    cx.run_until_parked();
+    scroll_settings_to(window, ("program", 0_usize), cx);
+    click(window, ("program", 0_usize), cx);
+    click(window, ("label-place", 0_usize), cx);
+    cx.run_until_parked();
+    let comment_label = |view: &Entity<EuphoriaApp>, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            view.read(cx)
+                .label_preview
+                .as_ref()
+                .and_then(|preview| preview.fields.iter().find(|field| field.name == "Comment"))
+                .map(|comment| comment.label.clone())
+        })
+    };
+    assert_eq!(comment_label(&view, cx), Some("8A - Energy 7".to_string()));
+
+    click(window, ("label-content", 3_usize), cx);
+    cx.run_until_parked();
+    assert_eq!(
+        comment_label(&view, cx),
+        Some("8A - 124 - Energy 7".to_string())
+    );
+    click(window, ("label-content", 1_usize), cx);
+    cx.run_until_parked();
+    assert_eq!(comment_label(&view, cx), Some("8A".to_string()));
+
+    click(window, ("label-notation", 3_usize), cx);
+    cx.run_until_parked();
+    assert_eq!(comment_label(&view, cx), Some("1m".to_string()));
+
+    click(window, "pad-camelot", cx);
+    cx.run_until_parked();
+    assert_eq!(comment_label(&view, cx), Some("01m".to_string()));
+    cx.update(|cx| assert!(view.read(cx).tag_settings.pad_camelot));
 }

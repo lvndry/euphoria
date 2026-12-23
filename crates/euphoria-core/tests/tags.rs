@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use euphoria_core::detect::Analysis;
 use euphoria_core::tags::{
-    DjSoftware, FieldChange, KeyNotation, LabelPlacement, TagFormat, TagValues, TagWriteOptions,
-    WritePlan, apply_plan, plan_write, read_tags, undo,
+    DjSoftware, FieldChange, KeyNotation, LabelContent, LabelPlacement, TagFormat, TagValues,
+    TagWriteOptions, WritePlan, apply_plan, plan_write, read_tags, undo,
 };
 use euphoria_core::{EuphoriaError, Key, Mode, decode_mono};
 use lofty::TextEncoding;
@@ -499,8 +499,12 @@ fn a_minor_with_energy(energy: u8) -> TagValues {
 fn labelled(path: &Path, placement: LabelPlacement, label: &str) -> (Option<String>, String) {
     let tags = read_tags(path).expect("the scratch copy can be read and written");
     match placement {
+        LabelPlacement::TitleStart => (tags.title, format!("{label} - {TITLE}")),
+        LabelPlacement::TitleEnd => (tags.title, format!("{TITLE} - {label}")),
+        LabelPlacement::ArtistStart => (tags.artist, format!("{label} - {ARTIST}")),
         LabelPlacement::CommentStart => (tags.comment, format!("{label} - {COMMENT}")),
         LabelPlacement::CommentEnd => (tags.comment, format!("{COMMENT} - {label}")),
+        LabelPlacement::CommentReplace => (tags.comment, label.to_string()),
         LabelPlacement::Grouping => (tags.grouping, label.to_string()),
         LabelPlacement::None => (tags.comment, COMMENT.to_string()),
     }
@@ -521,6 +525,18 @@ const PLACEMENTS: [LabelPlacement; 3] = [
     LabelPlacement::CommentStart,
     LabelPlacement::CommentEnd,
     LabelPlacement::Grouping,
+];
+
+/// Every placement a file write offers, the new ones included.
+const EVERY_PLACEMENT: [LabelPlacement; 8] = [
+    LabelPlacement::TitleStart,
+    LabelPlacement::TitleEnd,
+    LabelPlacement::ArtistStart,
+    LabelPlacement::CommentStart,
+    LabelPlacement::CommentEnd,
+    LabelPlacement::CommentReplace,
+    LabelPlacement::Grouping,
+    LabelPlacement::None,
 ];
 
 #[test]
@@ -1157,4 +1173,260 @@ fn no_temporary_file_is_left_behind() {
         .filter(|name| name.contains("tags-temporary") && name.contains("euphoria-tmp"))
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn every_placement_reaches_its_field_in_every_format() {
+    for fixture in ALL_FIXTURES {
+        for placement in EVERY_PLACEMENT {
+            let path = scratch_copy(fixture, "placement");
+            seed(&path);
+            let options = label_options(placement);
+            apply_plan(&plan_write(&path, a_minor_with_energy(7), &options).unwrap()).unwrap();
+            let (found, expected) = labelled(&path, placement, "8A - Energy 7");
+            assert_eq!(found, Some(expected), "{fixture} {placement:?}");
+        }
+    }
+}
+
+/// A file whose title and artist fields are empty, so that a label is
+/// written into them alone.
+fn empty_title_and_artist_comment(path: &Path) {
+    match extension(path) {
+        "mp3" | "wav" | "aiff" => {
+            let mut tag = Id3v2Tag::new();
+            tag.insert(Frame::Comment(CommentFrame::new(
+                TextEncoding::UTF8,
+                *b"eng",
+                "",
+                COMMENT,
+            )));
+            tag.save_to_path(path, WriteOptions::new())
+        }
+        "m4a" | "mp4" => {
+            let mut ilst = Ilst::new();
+            ilst.insert(Atom::new(
+                AtomIdent::Fourcc(*b"\xa9cmt"),
+                AtomData::UTF8(COMMENT.to_string()),
+            ));
+            ilst.save_to_path(path, WriteOptions::new())
+        }
+        "flac" | "ogg" => {
+            let mut comments = VorbisComments::new();
+            comments.push("COMMENT".to_string(), COMMENT.to_string());
+            comments.save_to_path(path, WriteOptions::new())
+        }
+        other => panic!("no comment writer for {other}"),
+    }
+    .expect("the scratch copy can be read and written");
+}
+
+#[test]
+fn an_empty_title_or_artist_field_gets_the_label_alone() {
+    for fixture in ALL_FIXTURES {
+        for placement in [
+            LabelPlacement::TitleStart,
+            LabelPlacement::TitleEnd,
+            LabelPlacement::ArtistStart,
+        ] {
+            let path = scratch_copy(fixture, "empty-field");
+            empty_title_and_artist_comment(&path);
+            let options = label_options(placement);
+            apply_plan(&plan_write(&path, a_minor_with_energy(7), &options).unwrap()).unwrap();
+            let (found, _) = labelled(&path, placement, "");
+            assert_eq!(
+                found.as_deref(),
+                Some("8A - Energy 7"),
+                "{fixture} {placement:?}"
+            );
+        }
+    }
+}
+
+/// The label content of a write, with a tempo of 123.6 beats per minute.
+fn labelled_with(
+    fixture: &str,
+    name: &str,
+    options: TagWriteOptions,
+    energy: u8,
+) -> (Option<String>, Option<String>) {
+    let path = scratch_copy(fixture, name);
+    seed(&path);
+    let values = TagValues {
+        bpm: Some(123.6),
+        ..a_minor_with_energy(energy)
+    };
+    let plan =
+        plan_write(&path, values, &options).expect("the scratch copy can be read and written");
+    apply_plan(&plan).expect("the scratch copy can be read and written");
+    let tags = read_tags(&path).expect("the scratch copy can be read and written");
+    (tags.title, tags.key)
+}
+
+fn content_options(content: LabelContent) -> TagWriteOptions {
+    TagWriteOptions {
+        label_content: content,
+        ..label_options(LabelPlacement::TitleStart)
+    }
+}
+
+#[test]
+fn every_label_content_reaches_the_label() {
+    for fixture in [MP3, M4A, FLAC, WAV] {
+        let (title, key) = labelled_with(
+            fixture,
+            "content-key-energy",
+            content_options(LabelContent::KeyAndEnergy),
+            7,
+        );
+        assert_eq!(
+            title.as_deref(),
+            Some("8A - Energy 7 - Test Tone"),
+            "{fixture}"
+        );
+        assert_eq!(key.as_deref(), Some("8A"), "{fixture}");
+        let (title, _) = labelled_with(
+            fixture,
+            "content-key",
+            content_options(LabelContent::Key),
+            7,
+        );
+        assert_eq!(title.as_deref(), Some("8A - Test Tone"), "{fixture}");
+        let (title, _) = labelled_with(
+            fixture,
+            "content-energy",
+            content_options(LabelContent::Energy),
+            7,
+        );
+        assert_eq!(title.as_deref(), Some("Energy 7 - Test Tone"), "{fixture}");
+        let (title, _) = labelled_with(
+            fixture,
+            "content-tempo",
+            content_options(LabelContent::KeyTempoAndEnergy),
+            7,
+        );
+        assert_eq!(
+            title.as_deref(),
+            Some("8A - 124 - Energy 7 - Test Tone"),
+            "{fixture}"
+        );
+    }
+}
+
+#[test]
+fn a_label_notation_and_padding_differ_from_the_key_field() {
+    for fixture in [MP3, M4A, FLAC, WAV] {
+        let (title, key) = labelled_with(
+            fixture,
+            "padded-label-notation",
+            TagWriteOptions {
+                key_notation: KeyNotation::OpenKey,
+                pad_camelot: true,
+                ..label_options(LabelPlacement::TitleStart)
+            },
+            7,
+        );
+        assert_eq!(
+            title.as_deref(),
+            Some("01m - Energy 7 - Test Tone"),
+            "{fixture}"
+        );
+        assert_eq!(key.as_deref(), Some("01m"), "{fixture}");
+    }
+}
+
+#[test]
+fn rewriting_with_different_options_leaves_exactly_one_label() {
+    for fixture in [MP3, M4A, FLAC, WAV] {
+        let path = scratch_copy(fixture, "rewrite-options");
+        seed(&path);
+        let first = label_options(LabelPlacement::TitleStart);
+        apply_plan(&plan_write(&path, a_minor_with_energy(7), &first).unwrap()).unwrap();
+        let second = TagWriteOptions {
+            key_notation: KeyNotation::Musical,
+            pad_camelot: true,
+            label_content: LabelContent::KeyTempoAndEnergy,
+            ..label_options(LabelPlacement::TitleStart)
+        };
+        let values = TagValues {
+            bpm: Some(123.6),
+            ..a_minor_with_energy(8)
+        };
+        let plan = plan_write(&path, values, &second).unwrap();
+        // One label change: the title, and in a WAV file also the
+        // RIFF INFO title that holds the same label.
+        let changes = label_changes(&plan);
+        assert_eq!(
+            changes.len(),
+            if fixture == WAV { 2 } else { 1 },
+            "{fixture}"
+        );
+        for change in &changes {
+            let new = change.new.clone().unwrap();
+            assert_eq!(new.matches("Energy").count(), 1, "{fixture}: {new}");
+            assert_eq!(new.matches("8A").count(), 0, "{fixture}: {new}");
+            // The RIFF INFO title of a WAV file holds the label alone.
+            let expected = if change.field == "INFO INAM" {
+                "Am - 124 - Energy 8"
+            } else {
+                "Am - 124 - Energy 8 - Test Tone"
+            };
+            assert_eq!(new, expected, "{fixture}: {new}");
+        }
+    }
+}
+
+#[test]
+fn no_placement_leaves_a_label_already_there() {
+    for fixture in [MP3, M4A, FLAC, WAV] {
+        let path = scratch_copy(fixture, "no-placement");
+        seed(&path);
+        let comment_first = label_options(LabelPlacement::CommentStart);
+        apply_plan(&plan_write(&path, a_minor_with_energy(7), &comment_first).unwrap()).unwrap();
+        let nowhere = label_options(LabelPlacement::None);
+        let plan = plan_write(&path, a_minor_with_energy(8), &nowhere).unwrap();
+        assert!(
+            label_changes(&plan).is_empty(),
+            "{fixture}: {:?}",
+            plan.changes()
+        );
+    }
+}
+
+#[test]
+fn moving_the_label_between_fields_takes_it_from_the_first() {
+    for fixture in [MP3, M4A, FLAC, WAV] {
+        let path = scratch_copy(fixture, "move-label");
+        seed(&path);
+        let title_first = label_options(LabelPlacement::TitleStart);
+        apply_plan(&plan_write(&path, a_minor_with_energy(7), &title_first).unwrap()).unwrap();
+        let comment_first = label_options(LabelPlacement::CommentStart);
+        let plan = plan_write(&path, a_minor_with_energy(7), &comment_first).unwrap();
+        // The label moves from the title to the comment, and in a WAV
+        // file from the RIFF INFO title to the RIFF INFO comment as well.
+        let changes = label_changes(&plan);
+        let is_comment =
+            |field: &str| ["COMM", "\u{a9}cmt", "COMMENT", "INFO ICMT"].contains(&field);
+        let is_title = |field: &str| ["TIT2", "\u{a9}nam", "TITLE", "INFO INAM"].contains(&field);
+        assert!(
+            changes
+                .iter()
+                .all(|change| is_title(&change.field) || is_comment(&change.field)),
+            "{fixture}: {:?}",
+            plan.changes()
+        );
+        assert!(
+            changes.iter().any(|change| is_title(&change.field)),
+            "{fixture}: {:?}",
+            plan.changes()
+        );
+        apply_plan(&plan).unwrap();
+        let tags = read_tags(&path).unwrap();
+        assert_eq!(tags.title.as_deref(), Some(TITLE), "{fixture}");
+        assert_eq!(
+            tags.comment.as_deref(),
+            Some("8A - Energy 7 - warm up"),
+            "{fixture}"
+        );
+    }
 }

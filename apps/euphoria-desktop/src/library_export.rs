@@ -29,7 +29,7 @@ use gpui::{Context, PathPromptOptions};
 
 use crate::app::EuphoriaApp;
 use crate::playlist_flow::{PlaylistExport, PlaylistFormat, dirs_home, file_name_for};
-use crate::tag_settings::{LabelChoice, NotationChoice};
+use crate::tag_settings::{LabelChoice, LabelContentChoice, LabelNotationChoice, NotationChoice};
 
 /// The programs a library is exported to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,11 +122,18 @@ impl ExportProgram {
         matches!(self, ExportProgram::Rekordbox | ExportProgram::Traktor)
     }
 
-    /// The places the label can go in this program.
+    /// The places the label can go in this program. The comment and
+    /// grouping placements only: a database or a library shows its own
+    /// title and artist columns, so the title and artist placements of
+    /// the tag settings never reach an export.
     pub(crate) fn labels(self) -> Vec<LabelChoice> {
         LabelChoice::ALL
             .into_iter()
-            .filter(|choice| self == ExportProgram::VirtualDj || *choice != LabelChoice::Grouping)
+            .filter(|choice| match self {
+                ExportProgram::VirtualDj => true,
+                ExportProgram::EngineDj => *choice != LabelChoice::Grouping,
+                _ => false,
+            })
             .collect()
     }
 
@@ -165,6 +172,12 @@ pub(crate) struct ExportSetup {
     pub(crate) scope: ExportScope,
     pub(crate) key_notation: NotationChoice,
     pub(crate) label: LabelChoice,
+    /// What the label says, from the tag settings.
+    pub(crate) label_content: LabelContentChoice,
+    /// The notation of the key inside the label, from the tag settings.
+    pub(crate) label_notation: LabelNotationChoice,
+    /// Zero before single digit Camelot numbers, from the tag settings.
+    pub(crate) pad_camelot: bool,
     pub(crate) beat_grid: bool,
     pub(crate) cues: bool,
     pub(crate) playlists: bool,
@@ -183,6 +196,9 @@ impl ExportSetup {
             scope,
             key_notation: NotationChoice::Camelot,
             label: LabelChoice::CommentStart,
+            label_content: LabelContentChoice::default(),
+            label_notation: LabelNotationChoice::default(),
+            pad_camelot: false,
             beat_grid: false,
             cues: false,
             playlists: true,
@@ -586,7 +602,12 @@ impl LibraryExportJob {
             .collect();
         let options = EngineOptions {
             label: setup.label.placement(),
-            label_notation: setup.key_notation.key_notation(),
+            label_notation: setup
+                .label_notation
+                .key_notation()
+                .unwrap_or_else(|| setup.key_notation.key_notation()),
+            label_content: setup.label_content.content(),
+            pad_camelot: setup.pad_camelot,
         };
         let backup = program_files::engine_backup_path(&library_folder, ModifiedTime::now());
         let update = if dry_run {
@@ -701,7 +722,12 @@ impl LibraryExportJob {
             .collect();
         let options = VirtualDjOptions {
             label: setup.label.placement(),
-            label_notation: setup.key_notation.key_notation(),
+            label_notation: setup
+                .label_notation
+                .key_notation()
+                .unwrap_or_else(|| setup.key_notation.key_notation()),
+            label_content: setup.label_content.content(),
+            pad_camelot: setup.pad_camelot,
         };
         let backup = program_files::virtualdj_backup_path(&database, ModifiedTime::now());
         let merge = if dry_run {
@@ -980,6 +1006,9 @@ impl EuphoriaApp {
         let export = self.export_job("Euphoria library", &paths, PlaylistFormat::M3u8, |_| None);
         let mut setup = setup.clone();
         setup.key_notation = self.tag_settings.key_notation;
+        setup.label_content = self.tag_settings.label_content;
+        setup.label_notation = self.tag_settings.label_notation;
+        setup.pad_camelot = self.tag_settings.pad_camelot;
         LibraryExportJob {
             setup,
             export,

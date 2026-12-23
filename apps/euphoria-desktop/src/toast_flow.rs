@@ -75,6 +75,10 @@ impl EuphoriaApp {
                 self.toasts.dismiss();
                 self.undo_saved_mashup(cx);
             }
+            ToastAction::UndoGridCorrection => {
+                self.toasts.dismiss();
+                self.undo_grid_correction(cx);
+            }
             ToastAction::Reveal(path) => {
                 self.toasts.dismiss();
                 #[cfg(not(test))]
