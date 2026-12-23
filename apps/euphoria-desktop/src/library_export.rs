@@ -183,6 +183,9 @@ pub(crate) struct ExportSetup {
     pub(crate) playlists: bool,
     pub(crate) collection: Option<PathBuf>,
     pub(crate) allow_unmatched_cued_tracks: bool,
+    /// Whether the cues the tracks already have in the program are
+    /// replaced with Euphoria's instead of being kept.
+    pub(crate) replace_cues: bool,
     pub(crate) output: Option<PathBuf>,
     pub(crate) target: Option<PathBuf>,
     /// How the cues are coloured, from the colour setting.
@@ -204,6 +207,7 @@ impl ExportSetup {
             playlists: true,
             collection: None,
             allow_unmatched_cued_tracks: false,
+            replace_cues: false,
             output: None,
             target: program.default_target(),
             cue_colours: CueColours::default(),
@@ -221,6 +225,7 @@ impl ExportSetup {
         self.collection = None;
         self.cues = false;
         self.allow_unmatched_cued_tracks = false;
+        self.replace_cues = false;
         if !program.labels().contains(&self.label) {
             self.label = LabelChoice::CommentStart;
         }
@@ -483,7 +488,13 @@ impl LibraryExportJob {
             skipped,
             unread_tags,
         } = self.assemble(setup, layout);
-        let left_out = checks::leave_out(&mut library, &cued_tracks.paths);
+        let cued_paths =
+            checks::split_cued_tracks(&mut library, &cued_tracks.paths, setup.replace_cues);
+        let left_out = if setup.replace_cues {
+            0
+        } else {
+            cued_paths.len()
+        };
         if library.tracks.is_empty() && left_out > 0 {
             return Err(format!(
                 "Every track already has cues in your {name} collection, so nothing was \
@@ -525,6 +536,12 @@ impl LibraryExportJob {
                 details.push(format!(
                     "{} left out: they have cues of their own in your {name} collection.",
                     counted(left_out, "track was", "tracks were")
+                ));
+            }
+            if setup.replace_cues && !cued_paths.is_empty() {
+                details.push(format!(
+                    "Replaces the cues of {} that already have cues in your {name} collection.",
+                    counted(cued_paths.len(), "track", "tracks")
                 ));
             }
         }
@@ -608,6 +625,7 @@ impl LibraryExportJob {
                 .unwrap_or_else(|| setup.key_notation.key_notation()),
             label_content: setup.label_content.content(),
             pad_camelot: setup.pad_camelot,
+            replace_cues: setup.replace_cues,
         };
         let backup = program_files::engine_backup_path(&library_folder, ModifiedTime::now());
         let update = if dry_run {
@@ -660,6 +678,12 @@ impl LibraryExportJob {
             details.push(format!(
                 "Kept the hot cues of {} that have hot cues in Engine DJ.",
                 counted(update.kept_own_cues.len(), "track", "tracks")
+            ));
+        }
+        if setup.cues && !update.replaced_own_cues.is_empty() {
+            details.push(format!(
+                "Replaces the cues of {} that already have hot cues in Engine DJ.",
+                counted(update.replaced_own_cues.len(), "track", "tracks")
             ));
         }
         if setup.cues && update.cues_left_out > 0 {
@@ -728,6 +752,7 @@ impl LibraryExportJob {
                 .unwrap_or_else(|| setup.key_notation.key_notation()),
             label_content: setup.label_content.content(),
             pad_camelot: setup.pad_camelot,
+            replace_cues: setup.replace_cues,
         };
         let backup = program_files::virtualdj_backup_path(&database, ModifiedTime::now());
         let merge = if dry_run {
@@ -772,6 +797,12 @@ impl LibraryExportJob {
                 counted(merge.kept_own_cues.len(), "song", "songs")
             ));
         }
+        if setup.cues && !merge.replaced_own_cues.is_empty() {
+            details.push(format!(
+                "Replaces the cues of {} that already have cues in VirtualDJ.",
+                counted(merge.replaced_own_cues.len(), "song", "songs")
+            ));
+        }
         if setup.cues && merge.cues_without_pad > 0 {
             details.push(format!(
                 "Left out {} on no hot cue pad: VirtualDJ has no memory cues.",
@@ -809,6 +840,7 @@ fn write_library(
             library,
             &ExportOptions {
                 key_notation: setup.key_notation.export_notation(),
+                replace_cues: setup.replace_cues,
             },
             ExistingFile::Replace,
         )
@@ -820,6 +852,7 @@ fn write_library(
                 key_notation: setup.key_notation.key_notation(),
                 startup_volume: startup_volume.to_string(),
                 modified: ModifiedTime::now(),
+                replace_cues: setup.replace_cues,
             },
             ExistingFile::Replace,
         )
@@ -978,9 +1011,11 @@ impl EuphoriaApp {
             panel.setup.cues = false;
             panel.setup.collection = None;
             panel.setup.allow_unmatched_cued_tracks = false;
+            panel.setup.replace_cues = false;
         }
         if !panel.setup.can_write_cues() {
             panel.setup.cues = false;
+            panel.setup.replace_cues = false;
         }
         panel.stage = ExportStage::Setup;
         panel.problem = None;

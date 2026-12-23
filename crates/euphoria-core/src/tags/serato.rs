@@ -105,6 +105,12 @@ pub struct SeratoMarkers {
     pub beat_grid: Option<SeratoGrid>,
     /// Saved loops, in order. At most [`SERATO_SAVED_LOOPS`] are placed.
     pub loops: Vec<SeratoLoop>,
+    /// Euphoria's cues replace the hot cues the file already has in
+    /// `Serato Markers2` and `Serato Markers_`. Off, they go on free pads
+    /// only and the cues already there are kept. The saved loops, the
+    /// track colour, the BPM lock and the beat grid are placed the same
+    /// way either way.
+    pub replace_cues: bool,
 }
 
 impl SeratoMarkers {
@@ -167,6 +173,7 @@ impl SeratoMarkers {
         Self {
             cues,
             loops: Vec::new(),
+            replace_cues: false,
             beat_grid: grid.and_then(|grid| {
                 Duration::try_from_secs_f64(grid.first_downbeat_seconds)
                     .ok()
@@ -194,6 +201,16 @@ impl SeratoMarkers {
             })
             .collect();
         Self { loops, ..self }
+    }
+
+    /// These markers with [`SeratoMarkers::replace_cues`] set, so that
+    /// Euphoria's cues take the place of the hot cues the file already
+    /// has.
+    pub fn with_replace_cues(self, replace_cues: bool) -> Self {
+        Self {
+            replace_cues,
+            ..self
+        }
     }
 }
 
@@ -329,8 +346,13 @@ pub struct SeratoReport {
     pub already_there: usize,
     /// Euphoria's cues left out because every pad holds one of yours.
     pub no_free_pad: Vec<String>,
-    /// How many cue points of yours the file has, all kept.
+    /// How many cue points of yours the file has, all kept: every one
+    /// when [`SeratoMarkers::replace_cues`] is off, and the ones left in
+    /// place when it is on.
     pub kept: usize,
+    /// How many hot cues of yours the file had and Euphoria's cues
+    /// replaced, which happens only with [`SeratoMarkers::replace_cues`].
+    pub replaced: usize,
     /// What happened to the beat grid.
     pub grid: GridOutcome,
     /// Set when nothing was written for Serato, and why.
@@ -350,6 +372,7 @@ impl SeratoReport {
             already_there: 0,
             no_free_pad: Vec::new(),
             kept: 0,
+            replaced: 0,
             grid,
             skipped: None,
             placed_loops: 0,
@@ -571,14 +594,16 @@ fn clock(position: Duration) -> String {
 /// `markers`, and says what was done.
 ///
 /// Every cue point, loop, flip, colour and lock the file already has stays
-/// as it is. Euphoria's cues go on free pads only: a cue whose pad holds one
-/// of yours goes to the next free pad, and one that finds no free pad is
-/// left out. A cue at the same position as one the file has, to the
-/// millisecond, is not added again, so writing twice changes nothing. The
-/// beat grid is written only to a file without one. When the file also has
-/// Serato's older `Markers_` copy of the first five cues, which Serato
-/// prefers, Euphoria's cues on pads 1 to 5 are added there too, and an M4A
-/// file gets that copy when it has none, since Serato reads the first five
+/// as it is, except that with [`SeratoMarkers::replace_cues`] the hot
+/// cues the file has are replaced by Euphoria's. Otherwise Euphoria's
+/// cues go on free pads only: a cue whose pad holds one of yours goes to
+/// the next free pad, and one that finds no free pad is left out. A cue
+/// at the same position as one the file has, to the millisecond, is not
+/// added again, so writing twice changes nothing. The beat grid is
+/// written only to a file without one. When the file also has Serato's
+/// older `Markers_` copy of the first five cues, which Serato prefers,
+/// Euphoria's cues on pads 1 to 5 are added there too, and an M4A file
+/// gets that copy when it has none, since Serato reads the first five
 /// cues of an M4A file only from it.
 ///
 /// Nothing is added for WAV files, ID3v2.2 tags or Serato data that cannot
@@ -699,9 +724,39 @@ fn add_markers_from_file(
 
     // The cues the file has, from both copies.
     let existing_cues = markers2.cues();
+    let new_positions: Vec<u32> = markers
+        .cues
+        .iter()
+        .take(usize::from(SERATO_HOT_CUES))
+        .map(|cue| u32::try_from(cue.position.as_millis()).unwrap_or(u32::MAX))
+        .collect();
+    // With replace_cues, the cues the file has at one of the positions
+    // Euphoria writes are kept, and the others are taken out first so
+    // Euphoria's cues go on their pads.
+    let stale: Vec<Markers2Cue> = existing_cues
+        .iter()
+        .filter(|cue| !new_positions.contains(&cue.position))
+        .cloned()
+        .collect();
+    let replacing = markers.replace_cues && !stale.is_empty() && !new_positions.is_empty();
+    if replacing {
+        markers2.remove_cues_where(|cue| {
+            new_positions
+                .iter()
+                .all(|position| cue.position != *position)
+        });
+        if let Some(old_markers) = &mut old_markers {
+            old_markers.clear_cues_where(|position| {
+                position.is_some_and(|position| !new_positions.contains(&position))
+            });
+        }
+    }
     let mut taken = [false; SERATO_HOT_CUES as usize];
     let mut taken_positions: Vec<u32> = Vec::new();
     for cue in &existing_cues {
+        if replacing && !new_positions.contains(&cue.position) {
+            continue;
+        }
         if let Some(slot) = taken.get_mut(usize::from(cue.pad)) {
             *slot = true;
         }
@@ -709,13 +764,16 @@ fn add_markers_from_file(
     }
     if let Some(old_markers) = &old_markers {
         for (pad, slot) in old_markers.cue_slots().iter().enumerate() {
-            if let Some(position) = slot {
+            if let Some(position) = slot
+                && !(replacing && !new_positions.contains(position))
+            {
                 taken[pad] = true;
                 taken_positions.push(*position);
             }
         }
     }
-    report.kept = existing_cues.len();
+    report.kept = existing_cues.len() - if replacing { stale.len() } else { 0 };
+    report.replaced = if replacing { stale.len() } else { 0 };
 
     for (index, cue) in markers
         .cues
@@ -1035,6 +1093,27 @@ impl Markers2 {
             .filter(|entry| entry.kind == b"CUE")
             .filter_map(|entry| decode_cue(&entry.data).ok())
             .collect()
+    }
+
+    /// Drops the cue entries `stale` picks out, keeping the loops, the
+    /// colour and the lock.
+    fn remove_cues_where(&mut self, stale: impl Fn(&Markers2Cue) -> bool) {
+        let pads: Vec<u8> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == b"CUE")
+            .filter_map(|entry| decode_cue(&entry.data).ok())
+            .filter(|cue| stale(cue))
+            .map(|cue| cue.pad)
+            .collect();
+        self.entries.retain(|entry| {
+            if entry.kind != b"CUE" {
+                return true;
+            }
+            !decode_cue(&entry.data)
+                .ok()
+                .is_some_and(|cue| pads.contains(&cue.pad))
+        });
     }
 
     /// Adds a cue after the last cue the entries hold, or after the colour
@@ -1423,6 +1502,38 @@ impl OldMarkers {
             }
         };
         self.entries[slot] = entry;
+    }
+
+    /// Blanks the cue slots `stale` picks out, as Serato writes them for
+    /// a cue that is not set, keeping the loop slots and the tail.
+    fn clear_cues_where(&mut self, stale: impl Fn(Option<u32>) -> bool) {
+        for entry in self.entries[..MARKERS_CUE_SLOTS].iter_mut() {
+            let position = match self.container {
+                Container::Mp4 => {
+                    let position = u32::from_be_bytes([entry[0], entry[1], entry[2], entry[3]]);
+                    (position != u32::MAX).then_some(position)
+                }
+                _ => (entry[0] == 0x00)
+                    .then(|| from_serato32([entry[1], entry[2], entry[3], entry[4]])),
+            };
+            if !stale(position) {
+                continue;
+            }
+            *entry = match self.container {
+                Container::Mp4 => {
+                    let mut entry = vec![0xFF; 8];
+                    entry.extend([0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]);
+                    entry.extend([0x00, 0x00, 0x00, 0x00, 0x00]);
+                    entry
+                }
+                _ => {
+                    let mut entry = vec![0x7F; 10];
+                    entry.extend([0x00, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F]);
+                    entry.extend([0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+                    entry
+                }
+            };
+        }
     }
 
     fn data(&self) -> Vec<u8> {

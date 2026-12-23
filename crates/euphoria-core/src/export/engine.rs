@@ -126,6 +126,11 @@ pub struct EngineOptions {
     /// How the key is spelled in the label. Engine DJ's Key column is
     /// filled from the key itself, in the notation set in its preferences.
     pub label_notation: KeyNotation,
+    /// Euphoria's hot cues replace the hot cues a track already has in
+    /// Engine DJ. Off, a track with hot cues of its own keeps them and
+    /// gets none. The main cue, the saved loops, the beat grid rules and
+    /// every other field are the same either way.
+    pub replace_cues: bool,
     /// What the label says: the key, the energy, both, or both with the
     /// tempo between them. The tempo is written as a whole number.
     pub label_content: LabelContent,
@@ -174,9 +179,14 @@ pub struct EngineUpdate {
     /// The tracks Engine DJ has not analysed, which got no beat grid or
     /// cues because their sample rate is not known.
     pub not_analysed: Vec<PathBuf>,
-    /// The tracks that have hot cues of their own in Engine DJ, which were
-    /// kept: no cue was written to them.
+    /// The tracks that have hot cues of their own in Engine DJ. They are
+    /// kept when [`EngineOptions::replace_cues`] is off, and replaced when
+    /// it is on.
     pub kept_own_cues: Vec<PathBuf>,
+    /// The tracks whose hot cues of their own in Engine DJ Euphoria's
+    /// cues replaced, which happens only with
+    /// [`EngineOptions::replace_cues`].
+    pub replaced_own_cues: Vec<PathBuf>,
     /// The number of cues left out because they are on no pad from 1 to 8.
     pub cues_left_out: usize,
 }
@@ -249,7 +259,9 @@ pub fn preview_library_update(
 /// too, and the label goes into `comment` as `options` says. A track with
 /// a first beat and a tempo that Engine DJ has analysed gets a constant
 /// beat grid in `beatData`. Hot cues on pads 1 to 8 go into `quickCues`
-/// when the track has no hot cue of its own; the main cue is kept.
+/// when the track has no hot cue of its own; the main cue is kept. With
+/// [`EngineOptions::replace_cues`], Euphoria's hot cues replace the ones
+/// the track has.
 ///
 /// # Errors
 ///
@@ -468,6 +480,7 @@ struct Plan {
     updated: Vec<bool>,
     not_analysed: Vec<bool>,
     kept_own_cues: Vec<bool>,
+    replaced_own_cues: Vec<bool>,
     cues_left_out: usize,
 }
 
@@ -488,6 +501,7 @@ impl Plan {
             not_in_library: pick(&unmatched),
             not_analysed: pick(&self.not_analysed),
             kept_own_cues: pick(&self.kept_own_cues),
+            replaced_own_cues: pick(&self.replaced_own_cues),
             cues_left_out: self.cues_left_out,
         }
     }
@@ -563,6 +577,7 @@ fn plan(
         updated: vec![false; tracks.len()],
         not_analysed: vec![false; tracks.len()],
         kept_own_cues: vec![false; tracks.len()],
+        replaced_own_cues: vec![false; tracks.len()],
         ..Plan::default()
     };
     for stored in rows {
@@ -727,9 +742,12 @@ fn row_update(
                 .iter()
                 .any(|cue| cue.sample_offset != EMPTY_QUICK_CUE_OFFSET)
         });
-        if has_own {
+        if has_own && !options.replace_cues {
             plan.kept_own_cues[index] = true;
         } else {
+            if has_own {
+                plan.replaced_own_cues[index] = true;
+            }
             let mut cues: Vec<QuickCue> = (0..QUICK_CUE_COUNT)
                 .map(|_| QuickCue {
                     label: String::new(),

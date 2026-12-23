@@ -1327,3 +1327,62 @@ fn a_low_confidence_key_is_left_out_unless_asked_for_and_no_label_is_written() {
     );
     assert!(standard_output(&dj).contains("COMM: (none) -> "));
 }
+
+#[test]
+fn replace_cues_replaces_the_hot_cues_already_in_the_files() {
+    let euphoria = Euphoria::new();
+    let folder = TemporaryFolder::new();
+    let track = folder.path().join("kicks.aiff");
+    write_kick_aiff(&track);
+    let base: Vec<String> = [
+        "tags".to_string(),
+        "write".to_string(),
+        "--include-low-confidence".to_string(),
+        "--serato-markers".to_string(),
+        "--label".to_string(),
+        "none".to_string(),
+        "--no-tempo".to_string(),
+        "--yes".to_string(),
+        text(&track).to_string(),
+    ]
+    .to_vec();
+    let words = |extra: &str| -> Vec<String> {
+        let mut words = base.clone();
+        if !extra.is_empty() {
+            words.push(extra.to_string());
+        }
+        words
+    };
+    fn as_arguments(words: &[String]) -> Vec<&str> {
+        words.iter().map(String::as_str).collect()
+    }
+
+    let first = run(&euphoria, &as_arguments(&words("")));
+    assert!(first.status.success(), "{}", standard_error(&first));
+    let errors = standard_error(&first);
+    assert!(errors.contains("Serato: "), "{errors}");
+
+    // A second run with --replace-cues is idempotent: the cues are
+    // already at their positions, so there is nothing of yours left to
+    // replace. The replace itself is tested in the core.
+    let replaced = run(&euphoria, &as_arguments(&words("--replace-cues")));
+    assert!(replaced.status.success(), "{}", standard_error(&replaced));
+    let errors = standard_error(&replaced);
+    assert!(
+        errors.contains("Serato: 0 cue points to add, 1 cue point of yours kept."),
+        "the cues stay where they are: {errors}"
+    );
+
+    let refused = euphoria.run(&["tags", "write", "--replace-cues", "--yes", text(&track)]);
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "{}",
+        standard_error(&refused)
+    );
+    assert!(
+        standard_error(&refused).contains("--serato-markers"),
+        "{}",
+        standard_error(&refused)
+    );
+}

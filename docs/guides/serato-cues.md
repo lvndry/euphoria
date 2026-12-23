@@ -47,7 +47,7 @@ Not written: WAV files, where Serato reads no tags (as Serato's own staff said),
 
 ## Your cues are kept
 
-Euphoria never removes, moves or changes a cue point, loop, flip, track colour or grid lock the file already has. Every entry of Serato's data that Euphoria does not add is written back as it was.
+Euphoria never removes, moves or changes a cue point, loop, flip, track colour or grid lock the file already has. Every entry of Serato's data that Euphoria does not add is written back as it was. The exception is `--replace-cues`, which lets Euphoria's cues take the place of the hot cues the files already have in Serato; your saved loops, the track colour, the BPM lock and the beat grid are kept either way, and `euphoria tags undo` puts the old cues back.
 
 - **A pad that holds a cue of yours** stays yours. Euphoria's cue goes to the next free pad, and the command says so:
 

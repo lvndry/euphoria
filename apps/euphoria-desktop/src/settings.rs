@@ -378,7 +378,7 @@ mod tests {
                 r#""folder_tree":{"expanded":null,"selected":null},"column_widths":{},"#,
                 r#""tags":{"program":"generic","key_notation":"camelot","#,
                 r#""label_content":"key-and-energy","label_notation":"same-as-key-field","pad_camelot":false,"#,
-                r#""write_tempo":true,"write_cue_markers":false,"#,
+                r#""write_tempo":true,"write_cue_markers":false,"replace_cues":false,"#,
                 r#""colour_cues_by_energy":true,"replace_existing":false,"include_low_confidence":false,"#,
                 r#""write_after_analysis":true,"schema":1},"#,
                 r#""display":{"tempo_range":{"slowest":90,"fastest":180}},"#,

@@ -71,6 +71,11 @@ pub struct VirtualDjOptions {
     /// How the key is spelled in the label. The `Key` attributes are
     /// always musical names, which VirtualDJ converts for display.
     pub label_notation: KeyNotation,
+    /// Euphoria's hot cues replace the cues a song already has in
+    /// VirtualDJ. Off, a song with cues of its own keeps them and gets
+    /// none. The beat grid rules and every other field are the same either
+    /// way.
+    pub replace_cues: bool,
     /// What the label says: the key, the energy, both, or both with the
     /// tempo between them. The tempo is written as a whole number.
     pub label_content: LabelContent,
@@ -127,8 +132,13 @@ pub struct DatabaseMerge {
     /// The tracks that match no song of the database, in the order given.
     pub not_in_database: Vec<PathBuf>,
     /// The tracks whose song has cues of its own, which were kept: no cue
-    /// was written to them.
+    /// was written to them. Empty when [`VirtualDjOptions::replace_cues`]
+    /// is on.
     pub kept_own_cues: Vec<PathBuf>,
+    /// The tracks whose song had cues of its own in VirtualDJ, which
+    /// Euphoria's cues replaced. Empty when
+    /// [`VirtualDjOptions::replace_cues`] is off.
+    pub replaced_own_cues: Vec<PathBuf>,
     /// The number of cues left out because they are on no hot cue pad.
     /// VirtualDJ has no memory cues.
     pub cues_without_pad: usize,
@@ -171,7 +181,8 @@ pub fn bpm_from_seconds_per_beat(text: &str) -> Option<f64> {
 /// when the track has them. A track with a first beat and a tempo gets a
 /// beat grid: `Phase` of `<Scan>`, and one `beatgrid` point in place of the
 /// ones the song had. Hot cues are written as numbered points when the song
-/// has no cue of its own. The label goes where `options` says.
+/// has no cue of its own, or its own cues are replaced with
+/// [`VirtualDjOptions::replace_cues`]. The label goes where `options` says.
 ///
 /// `database_path` is only used in error messages.
 ///
@@ -227,6 +238,7 @@ pub fn merge_database(
 
     let mut matched = vec![false; tracks.len()];
     let mut kept_own_cues = vec![false; tracks.len()];
+    let mut replaced_own_cues = vec![false; tracks.len()];
     let mut cues_without_pad = 0;
     let mut edits = Vec::new();
     for song in root
@@ -243,6 +255,7 @@ pub fn merge_database(
         let outcome = song_edits(text, song, entry, options, newline, &mut edits)?;
         matched[index] = true;
         kept_own_cues[index] |= outcome.kept_own_cues;
+        replaced_own_cues[index] |= outcome.replaced_own_cues;
         cues_without_pad += outcome.cues_without_pad;
     }
 
@@ -271,6 +284,7 @@ pub fn merge_database(
         updated: pick(&matched),
         not_in_database: pick(&unmatched),
         kept_own_cues: pick(&kept_own_cues),
+        replaced_own_cues: pick(&replaced_own_cues),
         cues_without_pad,
     })
 }
@@ -406,6 +420,7 @@ fn apply_edits(text: &str, mut edits: Vec<Edit>) -> String {
 
 struct SongOutcome {
     kept_own_cues: bool,
+    replaced_own_cues: bool,
     cues_without_pad: usize,
 }
 
@@ -640,17 +655,27 @@ fn song_edits(
                 })
         })
         .count();
-    let has_own_cues = points
+    let own_cues: Vec<Node<'_, '_>> = points
         .iter()
-        .any(|point| matches!(point.attribute("Type"), None | Some("cue")));
+        .copied()
+        .filter(|point| matches!(point.attribute("Type"), None | Some("cue")))
+        .collect();
+    let has_own_cues = !own_cues.is_empty();
     let mut outcome = SongOutcome {
         kept_own_cues: false,
+        replaced_own_cues: false,
         cues_without_pad: 0,
     };
     if !track.cue_points.is_empty() {
-        if has_own_cues {
+        if has_own_cues && !options.replace_cues {
             outcome.kept_own_cues = true;
         } else {
+            if has_own_cues {
+                outcome.replaced_own_cues = true;
+                for own in &own_cues {
+                    edits.push(layout.remove(*own));
+                }
+            }
             outcome.cues_without_pad = memory_only;
             let mut cue_elements = Vec::with_capacity(hot_cues.len());
             for (pad, name, seconds, energy) in hot_cues {

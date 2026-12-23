@@ -165,37 +165,60 @@ fn plain(path: PathBuf) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// Removes the tracks at `paths` from the collection and from every
-/// playlist of `library`, and returns how many tracks it removed.
-pub fn leave_out(library: &mut Library, paths: &HashSet<PathBuf>) -> usize {
-    fn from_nodes(nodes: &mut [PlaylistNode], is_cued: &impl Fn(&Path) -> bool) {
-        for node in nodes {
-            match node {
-                PlaylistNode::Folder(folder) => from_nodes(&mut folder.children, is_cued),
-                PlaylistNode::Playlist(playlist) => {
-                    playlist.tracks.retain(|path| !is_cued(path));
-                }
+/// The tracks of the export that already have cues in the DJ program's
+/// own collection, so importing the export replaces theirs. With
+/// `replace_cues` false they are left out of the library and of every
+/// playlist; with it true they are kept. Either way their paths are
+/// returned, in the order the library holds them.
+pub fn split_cued_tracks(
+    library: &mut Library,
+    cued: &HashSet<PathBuf>,
+    replace_cues: bool,
+) -> Vec<PathBuf> {
+    if cued.is_empty() {
+        return Vec::new();
+    }
+    let is_cued = |path: &Path| {
+        cued.contains(path)
+            || path
+                .canonicalize()
+                .is_ok_and(|resolved| cued.contains(&resolved))
+    };
+    if replace_cues {
+        return library
+            .tracks
+            .iter()
+            .filter(|track| is_cued(&track.path))
+            .map(|track| track.path.clone())
+            .collect();
+    }
+    let removed: Vec<PathBuf> = library
+        .tracks
+        .iter()
+        .filter(|track| is_cued(&track.path))
+        .map(|track| track.path.clone())
+        .collect();
+    library.tracks.retain(|track| !is_cued(&track.path));
+    from_playlists(&mut library.playlists, &is_cued);
+    removed
+}
+
+fn from_playlists(nodes: &mut [PlaylistNode], is_cued: &impl Fn(&Path) -> bool) {
+    for node in nodes {
+        match node {
+            PlaylistNode::Folder(folder) => from_playlists(&mut folder.children, is_cued),
+            PlaylistNode::Playlist(playlist) => {
+                playlist.tracks.retain(|path| !is_cued(path));
             }
         }
     }
-    if paths.is_empty() {
-        return 0;
-    }
-    let is_cued = |path: &Path| {
-        paths.contains(path)
-            || path
-                .canonicalize()
-                .is_ok_and(|resolved| paths.contains(&resolved))
-    };
-    let before = library.tracks.len();
-    library.tracks.retain(|track| !is_cued(&track.path));
-    from_nodes(&mut library.playlists, &is_cued);
-    before - library.tracks.len()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::rekordbox::{Playlist, Track};
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn plain_strips_the_long_path_marker_and_leaves_other_paths_alone() {
@@ -227,5 +250,53 @@ mod tests {
         let error =
             check_output_is_not_an_input(&sub.join("in.MP3"), &[], std::slice::from_ref(&sub));
         assert!(error.is_err(), "{error:?}");
+    }
+
+    #[test]
+    fn cued_tracks_are_left_out_when_replacing_is_off_and_kept_when_it_is_on() {
+        let cued: HashSet<PathBuf> = [PathBuf::from("/music/cued.mp3")].into_iter().collect();
+        let mut library = Library {
+            tracks: vec![
+                Track::new("/music/cued.mp3", Duration::from_secs(60)),
+                Track::new("/music/bare.mp3", Duration::from_secs(60)),
+            ],
+            playlists: vec![PlaylistNode::Playlist(Playlist {
+                name: "Peak".to_string(),
+                tracks: vec![
+                    PathBuf::from("/music/cued.mp3"),
+                    PathBuf::from("/music/bare.mp3"),
+                ],
+            })],
+        };
+        let removed = split_cued_tracks(&mut library, &cued, false);
+        assert_eq!(removed, vec![PathBuf::from("/music/cued.mp3")]);
+        assert_eq!(library.tracks.len(), 1);
+        assert_eq!(library.tracks[0].path, PathBuf::from("/music/bare.mp3"));
+        let PlaylistNode::Playlist(playlist) = &library.playlists[0] else {
+            panic!("the playlist stays");
+        };
+        assert_eq!(playlist.tracks, vec![PathBuf::from("/music/bare.mp3")]);
+
+        let mut library = Library {
+            tracks: vec![
+                Track::new("/music/cued.mp3", Duration::from_secs(60)),
+                Track::new("/music/bare.mp3", Duration::from_secs(60)),
+            ],
+            playlists: Vec::new(),
+        };
+        let replaced = split_cued_tracks(&mut library, &cued, true);
+        assert_eq!(replaced, vec![PathBuf::from("/music/cued.mp3")]);
+        assert_eq!(library.tracks.len(), 2, "replacing keeps every track");
+    }
+
+    #[test]
+    fn an_empty_cue_set_touches_nothing() {
+        let mut library = Library {
+            tracks: vec![Track::new("/music/a.mp3", Duration::from_secs(60))],
+            playlists: Vec::new(),
+        };
+        assert!(split_cued_tracks(&mut library, &HashSet::new(), false).is_empty());
+        assert!(split_cued_tracks(&mut library, &HashSet::new(), true).is_empty());
+        assert_eq!(library.tracks.len(), 1);
     }
 }

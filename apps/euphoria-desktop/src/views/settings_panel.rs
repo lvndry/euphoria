@@ -508,6 +508,27 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> An
         .test_support()
         .into_any_element(),
     );
+    if settings.write_cue_markers {
+        parts.push(
+            toggle_row(
+                "replace-cues",
+                "Replace cues already there",
+                "Off: cue points already in the files keep their place.",
+                settings.replace_cues,
+                &app.switches,
+                &palette,
+            )
+            .tooltip(|window, cx| {
+                Tooltip::new(
+                    "Euphoria's cues take the place of the hot cues the files already have in Serato. Your saved loops, the track colour and the BPM lock stay.",
+                )
+                .build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_replace_cues(cx)))
+            .test_support()
+            .into_any_element(),
+        );
+    }
     parts.push(
         toggle_row(
             "colour-cues-by-energy",

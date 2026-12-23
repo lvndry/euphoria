@@ -10,7 +10,7 @@ use gpui::{Entity, TestAppContext};
 use crate::app::EuphoriaApp;
 use crate::library_export::{ExportProgram, ExportSetup, ExportStage, RunningChecks};
 use crate::tag_writing::testing::ScratchFolder;
-use crate::ui_tests::{click, is_shown, open_fixture_library};
+use crate::ui_tests::{click, fixture_tracks, is_shown, open_fixture_library};
 
 fn change(
     view: &Entity<EuphoriaApp>,
@@ -260,4 +260,87 @@ fn colouring_cues_by_energy_is_offered_with_cues_and_is_the_remembered_setting(
         cx,
     );
     assert!(!is_shown(window, "export-cue-colours", cx));
+}
+
+#[gpui::test]
+fn the_replace_cues_switch_reaches_the_export_setup_and_the_review(cx: &mut TestAppContext) {
+    let (window, view) = open_fixture_library(cx);
+    open_sheet(&view, cx);
+    click(window, "export-program-engine", cx);
+    change(
+        &view,
+        |setup| {
+            setup.beat_grid = true;
+            setup.cues = true;
+        },
+        cx,
+    );
+    assert!(is_shown(window, "export-replace-cues", cx));
+    cx.update(|cx| {
+        let setup = &view.read(cx).library_export.as_ref().unwrap().setup;
+        assert!(!setup.replace_cues, "off by default");
+    });
+
+    click(window, "export-replace-cues", cx);
+    cx.update(|cx| {
+        let setup = &view.read(cx).library_export.as_ref().unwrap().setup;
+        assert!(setup.replace_cues, "the click reaches the setup");
+    });
+
+    // The switch is only shown while cues are exported.
+    change(&view, |setup| setup.cues = false, cx);
+    assert!(!is_shown(window, "export-replace-cues", cx));
+}
+
+#[gpui::test]
+fn the_review_says_how_many_tracks_cues_will_be_replaced(cx: &mut TestAppContext) {
+    let scratch = ScratchFolder::new("library-export-replace-review");
+    let output = scratch.0.join("library.xml");
+    let collection = scratch.0.join("collection.xml");
+    let (window, view) = open_fixture_library(cx);
+    open_sheet(&view, cx);
+    let destination = output.clone();
+    let chosen = collection.clone();
+    let tracks = fixture_tracks();
+    let first = tracks[0].path.to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        &collection,
+        format!(
+            "<DJ_PLAYLISTS Version=\"1.0.0\"><COLLECTION Entries=\"1\">\
+             <TRACK TrackID=\"1\" Name=\"Mine\" Location=\"file://localhost/{first}\">\
+             <POSITION_MARK Name=\"\" Type=\"0\" Start=\"0.01\" Num=\"0\"/></TRACK>\
+             </COLLECTION></DJ_PLAYLISTS>"
+        ),
+    )
+    .unwrap();
+    change(
+        &view,
+        move |setup| {
+            setup.output = Some(destination);
+            setup.collection = Some(chosen);
+            setup.beat_grid = true;
+            setup.cues = true;
+            setup.replace_cues = true;
+        },
+        cx,
+    );
+
+    click(window, "export-review", cx);
+    cx.update(|cx| {
+        let panel = view.read(cx).library_export.as_ref().unwrap();
+        let ExportStage::Review(report) = &panel.stage else {
+            panic!(
+                "expected a review, got {:?} {:?}",
+                panel.stage, panel.problem
+            );
+        };
+        assert!(
+            report
+                .details
+                .iter()
+                .any(|line| line.contains("Replaces the cues of 1 track")),
+            "{:?}",
+            report.details
+        );
+    });
 }

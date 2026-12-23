@@ -256,6 +256,17 @@ fn setup_contents(
                 .into_any_element(),
             );
         }
+        if setup.cues {
+            toggles.push(toggle(
+                "export-replace-cues",
+                "Replace cues already there",
+                "Off: tracks that already have cues keep them.",
+                setup.replace_cues,
+                app,
+                cx,
+                |setup| setup.replace_cues = !setup.replace_cues,
+            ));
+        }
         contents.push(section_label("Contents", palette).into_any_element());
         contents.push(column(toggles));
         if !setup.can_write_cues() {

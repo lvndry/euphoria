@@ -370,6 +370,7 @@ Full guide: https://github.com/lvndry/euphoria/blob/main/docs/guides/export-to-r
 | `--collection <FILE>` | Your rekordbox collection exported as XML. Needs `--beat-grid`. Tracks there with a constant beat grid are exported with that grid and their cues on its bars: see [use your rekordbox beat grid](../guides/export-to-rekordbox.md#use-your-rekordbox-beat-grid). With `--cues`, tracks that have cues or loops there are also left out of the file. It is never replaced by the export, even with `--force`. |
 | `--cue-colors <COLOURS>` | `energy` (the default) colours each hot cue analysis placed by the [energy of its section](../concepts/accuracy.md#energy-of-each-cue), from blue for calm to red for intense; `fixed` writes no colour, so rekordbox uses its own. Needs `--cues`. |
 | `--allow-unmatched-cued-tracks` | Export even though some tracks with cues in the collection match no file on this computer. See [cue points](#cue-points). |
+| `--replace-cues` | Keep the tracks that already have cues in the collection in the file, so importing it replaces their cues instead of leaving them out. Needs `--cues`. Replacing removes your own hot cues in rekordbox; undo has no hold on a written XML file, so keep a copy if you may want them back. Cued tracks in the collection that match no file here no longer stop the export, since no cues are protected. |
 | `--tempo-range <SLOWEST-FASTEST>` | The range tempos are written in, `90-180` by default, as for [`euphoria analyze`](#options). |
 | `-j`, `--jobs <N>` | Analyze N files at once. The default is the number of cores, at most 8. |
 | `--no-cache` | Analyze every file, and neither read nor update the [cache](#the-analysis-cache). |
@@ -470,6 +471,7 @@ It works as [`euphoria export rekordbox`](#euphoria-export-rekordbox) does: the 
 | `--beat-grid` | A grid marker at each track's first downbeat, with the grid's tempo in six decimals, except grids rated low confidence. |
 | `--cues` | Hot cues 1 to 8 at each track's sections, on tracks whose grid is written, and the loops you [saved](../guides/desktop-app.md#loops) in the app as loops. No memory copy of each hot cue is added. Needs `--beat-grid` and `--collection`. They are not coloured by energy, and there is no `--cue-colors`: Traktor colours a cue by its type. |
 | `--collection <FILE>` | Your Traktor `collection.nml`, only read. Tracks with a cue, hot cue or loop of their own there are left out of the file. Grid markers and Traktor's `AutoGrid` hot cue on a grid marker do not count. It is never replaced, even with `--force`. |
+| `--replace-cues` | Keep the tracks that already have cues in the collection in the file, so importing it replaces their cues instead of leaving them out. Needs `--cues`. Replacing removes your own hot cues in Traktor; import a backup of `collection.nml` to get them back. Cued tracks in the collection that match no file here no longer stop the export, since no cues are protected. |
 | `--startup-volume <NAME>` | The name of the Mac disk the system is on, which Traktor writes as the volume of every path outside `/Volumes`. Found from `/Volumes` when not given. |
 
 Each track has its location as volume, folders and file, its title and artist from its tags, its duration, its key in `INFO KEY` and `MUSICAL_KEY`, its tempo, and its energy rating as the comment `Energy 7`. A path that is not valid Unicode cannot be written in the file and is an error. Two paths that name the same file to Traktor, such as `/a.mp3` and `/Volumes/Macintosh HD/a.mp3`, are an error too.
@@ -494,6 +496,7 @@ Tracks are matched by the path Engine DJ stores. It refuses to write while Engin
 | `--pad-camelot` | Write Camelot numbers 1 to 9 in the label with a leading zero, `05A`. |
 | `--beat-grid` | A constant grid from each track's first downbeat, on tracks Engine DJ has analysed, except grids rated low confidence. |
 | `--cues` | Hot cues 1 to 8 at each track's sections, on tracks Engine DJ has analysed and that have no hot cues of their own. Needs `--beat-grid`. |
+| `--replace-cues` | Euphoria's hot cues replace the hot cues a track already has in Engine DJ. Needs `--cues`. Replacing removes your own hot cues; a database export keeps a backup copy of the library, so they come back with it. |
 | `--cue-colors <COLOURS>` | `energy` (the default) gives each cue analysis placed the Engine DJ pad colour nearest to the [energy of its section](../concepts/accuracy.md#energy-of-each-cue); `fixed` gives each cue the colour of its pad. Needs `--cues`. |
 | `--dry-run` | Checks the library and says what would change, writing nothing. Cannot be combined with `--yes`. |
 | `-y`, `--yes` | Write without asking for confirmation. |
@@ -522,6 +525,7 @@ Songs are matched by path, and only songs the database holds are changed. Every 
 | `--key-notation <NOTATION>` | `camelot` (the default), `musical` or `open-key`, for the label. The `Key` attributes are musical names, which VirtualDJ shows in its own notation. |
 | `--beat-grid` | The grid anchor at each track's first downbeat, except grids rated low confidence. |
 | `--cues` | Hot cues 1 to 8 at each track's sections, on tracks whose grid is written, for songs with no cues of their own. Needs `--beat-grid`. |
+| `--replace-cues` | Euphoria's hot cues replace the cues a song already has in VirtualDJ. Needs `--cues`. Replacing removes your own cues; a database export keeps a backup copy of the database, so they come back with it. |
 | `--cue-colors <COLOURS>` | `energy` (the default) writes the colour of the [energy of each section](../concepts/accuracy.md#energy-of-each-cue) as `Color` of each cue analysis placed; `fixed` writes none, so VirtualDJ uses its own. Needs `--cues`. |
 | `--dry-run` | Says what would change and writes nothing. Cannot be combined with `--yes`. |
 | `-y`, `--yes` | Write without asking for confirmation. |
@@ -867,6 +871,7 @@ hint: To put the old tags back, run `euphoria tags undo`.
 | `--preset <PROGRAM>` | The DJ program whose tag fields are written: `generic` (the default), `rekordbox`, `serato`, `traktor`, `engine-dj`, `virtualdj` or `mixxx`. See [use Euphoria with your DJ program](../guides/dj-programs.md). |
 | `--serato-markers` | Also write each track's cue points and beat grid where Serato DJ reads them, in MP3, AIFF, M4A and FLAC files, keeping every cue and grid the files already have. The cues you set in the desktop app are written instead of the automatic ones, on their pads. Not tested in Serato. See [cue points and beat grids for Serato](../guides/serato-cues.md). |
 | `--cue-colors <COLOURS>` | `energy` (the default) gives each cue point analysis placed the Serato pad colour nearest to the [energy of its section](../concepts/accuracy.md#energy-of-each-cue); `fixed` gives each the colour Serato gives its pad. Your own cues keep their pad colour. Needs `--serato-markers`. |
+| `--replace-cues` | Euphoria's cues replace the hot cues the files already have in Serato. Needs `--serato-markers`. Your saved loops, the track colour, the BPM lock and the beat grid are kept either way. `euphoria tags undo` puts the old cues back. |
 | `--tempo-range <SLOWEST-FASTEST>` | The range tempos are written in, `90-180` by default, as for [`euphoria analyze`](#options). |
 | `-j`, `--jobs <N>` | Analyze N files at once. The default is the number of cores, at most 8. |
 | `--no-cache` | Analyze every file, and neither read nor update the [cache](#the-analysis-cache). |

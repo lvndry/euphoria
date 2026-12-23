@@ -314,6 +314,10 @@ pub(crate) struct TagSettings {
     /// Whether the track's cues and beat grid are written as Serato cue
     /// points, which Serato DJ, Mixxx and VirtualDJ read too.
     pub(crate) write_cue_markers: bool,
+    /// Whether Euphoria's cues replace the hot cues the files already have
+    /// in Serato. Only used with `write_cue_markers`; off keeps every cue
+    /// already there.
+    pub(crate) replace_cues: bool,
     /// Whether the cues analysis placed are coloured by the energy of their
     /// sections, in cue markers and in exports to DJ programs. Off keeps
     /// the colours each program gives its pads.
@@ -343,6 +347,7 @@ struct StoredTagSettings {
     pad_camelot: bool,
     write_tempo: bool,
     write_cue_markers: bool,
+    replace_cues: bool,
     colour_cues_by_energy: bool,
     replace_existing: bool,
     include_low_confidence: bool,
@@ -362,6 +367,7 @@ impl Default for StoredTagSettings {
             pad_camelot: current.pad_camelot,
             write_tempo: current.write_tempo,
             write_cue_markers: current.write_cue_markers,
+            replace_cues: current.replace_cues,
             colour_cues_by_energy: current.colour_cues_by_energy,
             replace_existing: current.replace_existing,
             include_low_confidence: current.include_low_confidence,
@@ -393,6 +399,7 @@ impl From<StoredTagSettings> for TagSettings {
             pad_camelot: stored.pad_camelot,
             write_tempo: stored.write_tempo,
             write_cue_markers: stored.write_cue_markers,
+            replace_cues: stored.replace_cues,
             colour_cues_by_energy: stored.colour_cues_by_energy,
             replace_existing: stored.replace_existing,
             include_low_confidence: stored.include_low_confidence,
@@ -415,6 +422,7 @@ impl Default for TagSettings {
                 .dj_software()
                 .writes_bpm_by_default(),
             write_cue_markers: false,
+            replace_cues: false,
             colour_cues_by_energy: true,
             replace_existing: false,
             include_low_confidence: false,
@@ -606,6 +614,7 @@ mod tests {
             ..TagSettings::default()
         };
         let stored = serde_json::to_string(&settings).unwrap();
+        assert!(stored.contains(r#""replace_cues":false"#), "{stored}");
         assert!(stored.contains(r#""label":"comment-end""#), "{stored}");
         assert!(
             stored.contains(r#""label_content":"key-and-energy""#),

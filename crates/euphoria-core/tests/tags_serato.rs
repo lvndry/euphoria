@@ -70,6 +70,7 @@ fn cue(name: &str, milliseconds: u64) -> SeratoCue {
 fn euphoria_markers() -> SeratoMarkers {
     SeratoMarkers {
         loops: Vec::new(),
+        replace_cues: false,
         cues: vec![
             cue("Start", 146),
             cue("Drop", 63_500),
@@ -155,6 +156,7 @@ fn your_cues_and_grid_are_kept_and_the_conflicts_reported() {
         let path = copy_fixture(&folder, fixture);
         let yours = SeratoMarkers {
             loops: Vec::new(),
+            replace_cues: false,
             cues: vec![cue("Mine", 5_000)],
             beat_grid: Some(SeratoGrid {
                 first_beat: Duration::from_millis(20),
@@ -203,6 +205,7 @@ fn a_cue_that_finds_no_free_pad_is_left_out() {
     let path = copy_fixture(&folder, "sine-440hz-mono.mp3");
     let full = SeratoMarkers {
         loops: Vec::new(),
+        replace_cues: false,
         cues: (0..8).map(|pad| cue("Mine", 1_000 * (pad + 1))).collect(),
         beat_grid: None,
     };
@@ -334,6 +337,73 @@ fn the_cues_serato_wrote_are_kept_and_euphoria_takes_the_free_pads() {
 }
 
 #[test]
+fn replacing_puts_euphorias_cues_on_pads_1_and_keeps_the_loops_and_the_grid() {
+    let folder = scratch("replace");
+    for fixture in FORMATS {
+        let path = copy_fixture(&folder, fixture);
+        let yours = SeratoMarkers {
+            loops: Vec::new(),
+            replace_cues: false,
+            cues: vec![cue("Mine", 5_000)],
+            beat_grid: Some(SeratoGrid {
+                first_beat: Duration::from_millis(20),
+                bpm: 120.0,
+            }),
+        }
+        .with_loops(
+            &[euphoria_core::SavedLoop {
+                start_seconds: 0.25,
+                end_seconds: 0.75,
+                name: "Loop 1".to_string(),
+            }],
+            61.4,
+        );
+        let (plan, _) = write(&path, &yours);
+        apply_plan(&plan).expect("your cue and loop are written");
+
+        let replacing = euphoria_markers().with_replace_cues(true);
+        let (plan, report) = write(&path, &replacing);
+
+        assert_eq!(report.kept, 0, "{fixture}");
+        assert_eq!(report.replaced, 1, "{fixture}");
+        assert!(report.no_free_pad.is_empty(), "{fixture}");
+        assert_eq!(
+            report
+                .placed
+                .iter()
+                .map(|cue| (cue.name.as_str(), cue.pad))
+                .collect::<Vec<_>>(),
+            [("Start", 0), ("Drop", 1), ("Outro", 2)],
+            "{fixture}: Euphoria's cues take pads 1 to 3"
+        );
+        assert!(
+            matches!(
+                report.grid,
+                GridOutcome::KeptYours { bpm, .. } if (bpm - 120.0).abs() < 0.001
+            ),
+            "{fixture}: {:?}",
+            report.grid
+        );
+        let description = &described(&plan)[0];
+        assert!(
+            description.starts_with("cue points 1 Start at 0:00.146"),
+            "{fixture}: {description}"
+        );
+        assert!(
+            description.contains("saved loops 1 from 0:00.250 to 0:00.750"),
+            "{fixture}: {description}"
+        );
+
+        let backup = apply_plan(&plan).expect("the plan is written");
+        let (again, report) = write(&path, &replacing);
+        assert_eq!(report.replaced, 0, "{fixture}: nothing of yours is left");
+        assert_eq!(report.already_there, 3, "{fixture}");
+        assert!(!again.is_empty() || report.placed.is_empty(), "{fixture}");
+        undo(&backup).expect("the write is undone");
+    }
+}
+
+#[test]
 fn an_m4a_file_gets_the_older_copy_serato_reads_its_first_cues_from() {
     let folder = scratch("older-copy");
     let path = copy_fixture(&folder, "sine-440hz-mono.m4a");
@@ -356,6 +426,7 @@ fn saved_loops_go_into_free_slots_and_are_not_added_twice() {
             cues: Vec::new(),
             beat_grid: None,
             loops: Vec::new(),
+            replace_cues: false,
         }
         .with_loops(
             &[euphoria_core::SavedLoop {
@@ -615,6 +686,7 @@ fn more_cues_than_pads_place_eight_without_panicking() {
     let path = copy_fixture(&folder, FORMATS[0]);
     let markers = SeratoMarkers {
         loops: Vec::new(),
+        replace_cues: false,
         cues: (0..9)
             .map(|index| cue(&format!("Cue {index}"), 1_000 * (index + 1)))
             .collect(),
