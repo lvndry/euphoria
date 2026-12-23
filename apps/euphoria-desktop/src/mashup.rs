@@ -20,13 +20,14 @@ use euphoria_core::harmony::transition::{
     BarLane, PlanSection, PlanTrack, Presence, TrackLanes, sections_from_cues,
 };
 use euphoria_core::harmony::{
-    BarState, KeyFit, Layering, Lineup, MAX_LINEUP_BARS, MashupReason, MashupTrack, MixTrack, Side,
-    StemPart, StemProfile, TempoFit, clash_timeline, mashup_lineups, mashups_for,
+    BarState, IdeaShift, KeyFit, Layering, Lineup, MAX_LINEUP_BARS, MashupReason, MashupTrack,
+    MixTrack, Side, StemPart, StemProfile, TempoFit, clash_timeline, mashup_lineups, mashups_for,
+    next_idea_seed, shuffle_ideas,
 };
 use euphoria_core::mashup::{MashupDeck, MashupLayer, write_mashup};
 use euphoria_core::shift::ExistingOutput;
 use euphoria_core::stems::{Stem, StemCache, StemFiles, layerable_profile, measure_stem_levels};
-use euphoria_core::{BeatGrid, CachedAnalyzer, Key, TrackAnalysis};
+use euphoria_core::{BeatGrid, CachedAnalyzer, Key, SavedDeck, TrackAnalysis};
 use gpui::Context;
 
 use crate::app::EuphoriaApp;
@@ -69,6 +70,12 @@ impl MashupIdea {
         self.layering.map_or([None, None], |layering| {
             layering.parts().map(StemPart::levels)
         })
+    }
+}
+
+impl IdeaShift for MashupIdea {
+    fn key_shift_semitones(&self) -> i8 {
+        self.key.shift_semitones
     }
 }
 
@@ -300,7 +307,7 @@ impl EuphoriaApp {
             reference_part: self.reference_part(),
             ..filter.mashup_options()
         };
-        let ideas: Vec<MashupIdea> = mashups_for(&reference, &candidates, &options)
+        let mut ideas: Vec<MashupIdea> = mashups_for(&reference, &candidates, &options)
             .into_iter()
             .take(IDEA_LIMIT)
             .filter_map(|found| {
@@ -313,9 +320,136 @@ impl EuphoriaApp {
                 })
             })
             .collect();
+        shuffle_ideas(&mut ideas, self.decks.idea_seed);
         self.decks.idea_index =
             previous.and_then(|track| ideas.iter().position(|idea| idea.track_index == track));
         self.decks.ideas = ideas;
+    }
+
+    /// Shows the ideas in a new order, spread across the key shifts.
+    pub(crate) fn shuffle_mashup_ideas(&mut self, cx: &mut Context<'_, Self>) {
+        self.decks.idea_seed = next_idea_seed(self.decks.idea_seed);
+        self.decks.idea_index = None;
+        self.refresh_suggestions();
+        cx.notify();
+    }
+
+    /// Keeps the mashup on the decks, from the downbeat each deck is on, as
+    /// a saved favorite.
+    pub(crate) fn save_mashup(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(mashup) = self.saved_mashup() else {
+            self.notice = vec!["Load a track on both decks to save a mashup.".to_string()];
+            cx.notify();
+            return;
+        };
+        self.session.favorites_mut().save_mashup(mashup);
+        self.save_favorites(cx);
+        let titles = self.mashup_titles();
+        self.show_toast(
+            format!("Saved the mashup {titles}"),
+            Some(crate::toast::ToastAction::UndoSaveMashup),
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// The mashup on the decks as a saved favorite, when both decks hold a
+    /// track: each deck's track, its shift, its stem levels and the downbeat
+    /// it starts at.
+    fn saved_mashup(&self) -> Option<crate::favorites::Mashup> {
+        let library = self.session.library();
+        let track_of = |deck: DeckId| {
+            let view = self.decks.view(deck);
+            let track = view.track_index.and_then(|index| library.track(index))?;
+            Some((
+                track.path.clone(),
+                self.mashup_deck(deck)?.layer().start_seconds,
+            ))
+        };
+        let (a, a_start) = track_of(DeckId::A)?;
+        let (b, b_start) = track_of(DeckId::B)?;
+        let deck = |deck: DeckId, start_seconds: f64| SavedDeck {
+            shift_semitones: self.decks.view(deck).shift_semitones,
+            stem_levels: self
+                .decks
+                .view(deck)
+                .use_stems
+                .then_some(self.decks.view(deck).stem_levels),
+            start_seconds,
+        };
+        Some(crate::favorites::Mashup {
+            a,
+            b,
+            a_deck: deck(DeckId::A, a_start),
+            b_deck: deck(DeckId::B, b_start),
+            note: None,
+        })
+    }
+
+    /// The titles of the tracks on the decks, for a message about them.
+    fn mashup_titles(&self) -> String {
+        let library = self.session.library();
+        let title = |deck: DeckId| {
+            self.decks
+                .view(deck)
+                .track_index
+                .and_then(|index| library.track(index))
+                .map(|track| track.title().to_string())
+                .unwrap_or_default()
+        };
+        format!("{} x {}", title(DeckId::A), title(DeckId::B))
+    }
+
+    /// Puts the tracks of the mashup the user saved at `position` on the
+    /// decks in mashup mode, as they were saved.
+    pub(crate) fn open_saved_mashup(&mut self, position: usize, cx: &mut Context<'_, Self>) {
+        let Some(mashup) = self.session.favorites().mashups().get(position).cloned() else {
+            return;
+        };
+        let library = self.session.library();
+        let on_deck = |path: &PathBuf| library.index_of(path);
+        let Some(a) = on_deck(&mashup.a) else { return };
+        let Some(b) = on_deck(&mashup.b) else { return };
+        self.decks.mode = DeckMode::Mashup;
+        self.scan_for_stems(cx);
+        self.load_on_deck_with(
+            DeckId::A,
+            a,
+            DeckSetup {
+                shift_semitones: mashup.a_deck.shift_semitones,
+                stem_levels: mashup.a_deck.stem_levels,
+            },
+            cx,
+        );
+        self.load_on_deck_with(
+            DeckId::B,
+            b,
+            DeckSetup {
+                shift_semitones: mashup.b_deck.shift_semitones,
+                stem_levels: mashup.b_deck.stem_levels,
+            },
+            cx,
+        );
+        self.open_deck_source(DeckId::A, mashup.a_deck.start_seconds, false, cx);
+        self.open_deck_source(DeckId::B, mashup.b_deck.start_seconds, false, cx);
+        self.refresh_suggestions();
+        cx.notify();
+    }
+
+    /// Takes away the mashup at `position` from the saved ones.
+    pub(crate) fn delete_saved_mashup(&mut self, position: usize, cx: &mut Context<'_, Self>) {
+        if !self.session.favorites_mut().remove_mashup(position) {
+            return;
+        }
+        self.save_favorites(cx);
+        cx.notify();
+    }
+
+    /// Undoes the mashup saved last.
+    pub(crate) fn undo_saved_mashup(&mut self, cx: &mut Context<'_, Self>) {
+        self.session.favorites_mut().remove_mashup_last();
+        self.save_favorites(cx);
+        cx.notify();
     }
 
     /// The part deck A plays, when the user chose it by hand: the ideas
@@ -529,24 +663,29 @@ impl EuphoriaApp {
     pub(crate) fn mashup_layers(&self) -> Option<Vec<MashupLayer>> {
         let mut layers = Vec::with_capacity(2);
         for deck in DeckId::BOTH {
-            let view = self.decks.view(deck);
-            let path = view.path.clone()?;
-            view.problem.is_none().then_some(())?;
-            let deck = MashupDeck {
-                path,
-                stems: view.stem_files.clone(),
-                stem_levels: view.use_stems.then_some(view.stem_levels),
-                position_seconds: self.decks.position_seconds(deck),
-                grid: view
-                    .grid
-                    .map(|grid| (grid.first_downbeat_seconds, grid.bpm)),
-                rate: view.rate,
-                shift_semitones: view.shift_semitones,
-                gain: view.volume,
-            };
-            layers.push(deck.layer());
+            layers.push(self.mashup_deck(deck)?.layer());
         }
         Some(layers)
+    }
+
+    /// One deck as a layer of the mashup: from the downbeat at or before
+    /// where it is, at its speed, shift, fader and stems.
+    fn mashup_deck(&self, deck: DeckId) -> Option<MashupDeck> {
+        let view = self.decks.view(deck);
+        let path = view.path.clone()?;
+        view.problem.is_none().then_some(())?;
+        Some(MashupDeck {
+            path,
+            stems: view.stem_files.clone(),
+            stem_levels: view.use_stems.then_some(view.stem_levels),
+            position_seconds: self.decks.position_seconds(deck),
+            grid: view
+                .grid
+                .map(|grid| (grid.first_downbeat_seconds, grid.bpm)),
+            rate: view.rate,
+            shift_semitones: view.shift_semitones,
+            gain: view.volume,
+        })
     }
 
     /// Asks where to save the mashup on the decks, then renders it there

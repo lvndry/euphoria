@@ -71,6 +71,10 @@ impl EuphoriaApp {
                 self.toasts.dismiss();
                 self.undo_tag_write_from_toast(cx);
             }
+            ToastAction::UndoSaveMashup => {
+                self.toasts.dismiss();
+                self.undo_saved_mashup(cx);
+            }
             ToastAction::UndoGridCorrection => {
                 self.toasts.dismiss();
                 self.undo_grid_correction(cx);

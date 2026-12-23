@@ -95,7 +95,9 @@ pub(crate) struct EuphoriaApp {
     /// The marked transition, from one track into another, whose note is
     /// being typed.
     pub(crate) editing_transition_note: Option<(PathBuf, PathBuf)>,
-    /// The field the note of a transition is typed in.
+    /// The position of the saved mashup whose note is being typed.
+    pub(crate) editing_mashup_note: Option<usize>,
+    /// The field the note of a transition or of a saved mashup is typed in.
     pub(crate) transition_note_input: Entity<InputState>,
     /// The playlist whose name is being typed.
     pub(crate) renaming_playlist: Option<PlaylistId>,
@@ -474,7 +476,11 @@ impl EuphoriaApp {
             &transition_note_input,
             |this: &mut Self, _, event: &InputEvent, cx| match event {
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                    this.finish_editing_transition_note(cx);
+                    if this.editing_mashup_note.is_some() {
+                        this.finish_editing_mashup_note(cx);
+                    } else {
+                        this.finish_editing_transition_note(cx);
+                    }
                 }
                 InputEvent::Change | InputEvent::Focus => {}
             },
@@ -558,6 +564,7 @@ impl EuphoriaApp {
             playlist: None,
             showing_favorites: false,
             editing_transition_note: None,
+            editing_mashup_note: None,
             transition_note_input,
             playlist_positions: HashMap::new(),
             renaming_playlist: None,

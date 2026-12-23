@@ -15,10 +15,10 @@ pub mod transition;
 pub mod words;
 
 pub use mashup::{
-    DEFAULT_MASHUP_TEMPO_PERCENT, DEFAULT_MAX_KEY_SHIFT, INSTRUMENTAL_ONLY, KeyFit, Layering,
-    MashupMatch, MashupOptions, MashupReason, MashupTrack, STEM_BAND_EDGES_HZ, STEM_BANDS, Side,
-    StemPairing, StemPart, StemPresence, StemProfile, VOCALS_ONLY, genre_fits, mashups_for,
-    pair_parts,
+    DEFAULT_MASHUP_TEMPO_PERCENT, DEFAULT_MAX_KEY_SHIFT, INSTRUMENTAL_ONLY, IdeaShift, KeyFit,
+    Layering, MashupMatch, MashupOptions, MashupReason, MashupTrack, STEM_BAND_EDGES_HZ,
+    STEM_BANDS, Side, StemPairing, StemPart, StemPresence, StemProfile, VOCALS_ONLY, genre_fits,
+    mashups_for, next_idea_seed, pair_parts, shuffle_ideas,
 };
 pub use mashup_lineup::{
     BarState, LINEUP_PHRASE_BARS, Lineup, MAX_LINEUP_BARS, clash_timeline, lineup_line,

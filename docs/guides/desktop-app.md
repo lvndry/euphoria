@@ -635,6 +635,10 @@ Marked transitions come first in **Mixes well with**, in the order you marked th
 
 In **Next on deck B**, a marked transition out of the track on deck A moves up the ranking: it counts as much as four steps of key relation, so a mix you know beats one that is only smoother on paper, unless its tempo or energy is far off. A filled star marks it. It still has to mix in key and tempo to be suggested there.
 
+### Saved mashups
+
+A [mashup](../guides/mashups.md) you saved with **Save mashup** on the decks is kept with the favorites too, in a **Mashups** section over the starred tracks: each row shows the two keys after their shift, the pair and its note. Click a row to open the decks in mashup mode with both tracks, shifts, stem levels and starts restored; right click a row to delete it or edit its note.
+
 ### Export your favorites
 
 Over the starred tracks, **Export to rekordbox** and **Export M3U8** ask where to save them and write them as a playlist named Favorites, in the order you starred them, the same way a [playlist export](#export-a-playlist) does. The line also counts your favorite transitions. Transitions and their notes are not part of the export: rekordbox XML and M3U8 have no place for them.

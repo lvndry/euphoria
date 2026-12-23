@@ -41,6 +41,10 @@ When you set deck A to **Vocals** or **Instrumental** yourself, the ideas whose 
 
 Click an idea to put it on deck B, or use the arrows **‹** and **›** beside the count to step through them. Deck B gets the shift the idea asks for, and when both tracks have stems, deck B plays only the part the idea uses (its vocals, or its instrumental) and deck A the other part. **Play both** starts both decks with deck B's downbeats on deck A's. Sync to A stays on, so deck B plays at deck A's tempo.
 
+## Shuffle the ideas
+
+**Shuffle**, beside the idea count and the arrows, shows the ideas in a new order, spread across the key shifts: the ideas are split into the shifts they ask for (none, one or two semitones), shuffled within each, and then one idea of each shift is listed in turn, smallest shift first, so the shifts never cluster. Press it again for another order. A new track on deck A goes back to the ranked order.
+
 ## Adjust each deck
 
 Under each deck, **Key** with **−** and **+** shifts that deck by a semitone at a time, up to 6 either way, and shows the key it is shifted to. When the track has stems, **Full**, **Vocals** and **Instrumental** choose what the deck plays, and a fader for each of **Drums**, **Bass**, **Other** and **Vocals** sets its level.
@@ -61,6 +65,10 @@ Under the chosen lineup is a row of one cell per bar of the overlap, coloured: r
 ```
 
 `euphoria mashup --lineup` prints the same lines for the top idea, and for the rendered pair when you give two tracks. It needs both tracks in the stem cache; without them it says so and prints none.
+
+## Save a mashup
+
+**Save mashup** keeps the pair on the decks as a favorite: both tracks, each deck's key shift, its stem levels, and where each deck starts, the downbeat at or before where it is, the same as **Export mashup…** uses. The Favorites section of the table lists saved mashups in their own **Mashups** section. Click one to open the decks in mashup mode with both tracks, shifts, stems and positions restored. Right click a row to delete it or edit its note.
 
 ## Export the mashup
 

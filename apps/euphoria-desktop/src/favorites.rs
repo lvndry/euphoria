@@ -12,7 +12,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use euphoria_core::{
-    ContentHash, EuphoriaError, FavoriteTransition, PlaylistEntry, StoredFavorites,
+    ContentHash, EuphoriaError, FavoriteMashup, FavoriteTransition, PlaylistEntry, SavedDeck,
+    StoredFavorites,
 };
 
 use crate::playlists::PlaylistRewrite;
@@ -29,12 +30,24 @@ pub(crate) struct Transition {
     pub(crate) note: Option<String>,
 }
 
+/// A mashup the user saved: two tracks played together as they were set on
+/// the decks.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Mashup {
+    pub(crate) a: PathBuf,
+    pub(crate) b: PathBuf,
+    pub(crate) a_deck: SavedDeck,
+    pub(crate) b_deck: SavedDeck,
+    pub(crate) note: Option<String>,
+}
+
 /// Every favorite, in the order the user marked them.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Favorites {
     tracks: Vec<PathBuf>,
     starred: HashSet<PathBuf>,
     transitions: Vec<Transition>,
+    mashups: Vec<Mashup>,
     /// The content of each file met so far, so saving does not read a file
     /// twice, and a file that has gone keeps the content it had.
     contents: HashMap<PathBuf, ContentHash>,
@@ -68,6 +81,21 @@ impl Favorites {
                     note: transition.note,
                 });
             }
+        }
+        for mashup in stored.mashups {
+            favorites
+                .contents
+                .insert(mashup.a.path.clone(), mashup.a.content);
+            favorites
+                .contents
+                .insert(mashup.b.path.clone(), mashup.b.content);
+            favorites.mashups.push(Mashup {
+                a: mashup.a.path,
+                b: mashup.b.path,
+                a_deck: mashup.a_deck,
+                b_deck: mashup.b_deck,
+                note: mashup.note,
+            });
         }
         favorites
     }
@@ -113,6 +141,19 @@ impl Favorites {
                     })
                 })
                 .collect(),
+            mashups: self
+                .mashups
+                .iter()
+                .filter_map(|mashup| {
+                    Some(FavoriteMashup {
+                        a: entry(&mashup.a)?,
+                        b: entry(&mashup.b)?,
+                        a_deck: mashup.a_deck,
+                        b_deck: mashup.b_deck,
+                        note: mashup.note.clone(),
+                    })
+                })
+                .collect(),
         })
     }
 
@@ -121,7 +162,12 @@ impl Favorites {
         self.tracks.iter().chain(
             self.transitions
                 .iter()
-                .flat_map(|transition| [&transition.from, &transition.to]),
+                .flat_map(|transition| [&transition.from, &transition.to])
+                .chain(
+                    self.mashups
+                        .iter()
+                        .flat_map(|mashup| [&mashup.a, &mashup.b]),
+                ),
         )
     }
 
@@ -205,6 +251,10 @@ impl Favorites {
                 }
             };
             self.tracks.iter_mut().for_each(renamed);
+            for mashup in &mut self.mashups {
+                renamed(&mut mashup.a);
+                renamed(&mut mashup.b);
+            }
             for transition in &mut self.transitions {
                 renamed(&mut transition.from);
                 renamed(&mut transition.to);
@@ -312,6 +362,39 @@ impl Favorites {
         true
     }
 
+    /// Every saved mashup, in the order they were saved.
+    pub(crate) fn mashups(&self) -> &[Mashup] {
+        &self.mashups
+    }
+
+    /// Saves the mashup of the two tracks, and returns whether both tracks
+    /// were kept.
+    pub(crate) fn save_mashup(&mut self, mashup: Mashup) {
+        self.mashups.push(mashup);
+        self.revision += 1;
+    }
+
+    /// Takes away the mashup at `position`. Returns whether one was there.
+    pub(crate) fn remove_mashup(&mut self, position: usize) -> bool {
+        if position >= self.mashups.len() {
+            return false;
+        }
+        self.mashups.remove(position);
+        self.forget_unreferenced_contents();
+        self.revision += 1;
+        true
+    }
+
+    /// Takes away the last mashup saved. Returns whether one was there.
+    pub(crate) fn remove_mashup_last(&mut self) -> bool {
+        let removed = self.mashups.pop();
+        if removed.is_some() {
+            self.forget_unreferenced_contents();
+            self.revision += 1;
+        }
+        removed.is_some()
+    }
+
     /// Sets the note of the marked transition from `from` into `to`. A note
     /// that is empty once trimmed takes the note away.
     pub(crate) fn set_note(&mut self, from: &Path, to: &Path, note: &str) {
@@ -325,6 +408,19 @@ impl Favorites {
         };
         if transition.note.as_deref() != note {
             transition.note = note.map(str::to_string);
+            self.revision += 1;
+        }
+    }
+
+    /// Sets the note of the mashup saved at `position`. A note that is
+    /// empty once trimmed takes the note away.
+    pub(crate) fn set_mashup_note(&mut self, position: usize, note: &str) {
+        let note = Some(note.trim()).filter(|note| !note.is_empty());
+        let Some(mashup) = self.mashups.get_mut(position) else {
+            return;
+        };
+        if mashup.note.as_deref() != note {
+            mashup.note = note.map(str::to_string);
             self.revision += 1;
         }
     }

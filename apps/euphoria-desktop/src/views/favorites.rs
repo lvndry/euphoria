@@ -8,9 +8,13 @@
 
 use gpui::component::Icon;
 use gpui::component::input::Input;
+use gpui::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui::component::tooltip::Tooltip;
 use gpui::prelude::*;
-use gpui::{Context, Div, ElementId, SharedString, Stateful, TestSupportExt, div, px};
+use gpui::{
+    AnyElement, Context, Div, ElementId, SharedString, Stateful, TestSupportExt, WeakEntity, div,
+    px,
+};
 
 use crate::app::EuphoriaApp;
 use crate::assets::{STAR_FILLED_ICON_PATH, STAR_ICON_PATH};
@@ -18,7 +22,9 @@ use crate::deck_audio::DeckId;
 use crate::playlist_flow::PlaylistFormat;
 use crate::theme::Palette;
 use crate::views::SMALL_TEXT_SIZE;
-use crate::views::{GAP_MEDIUM, GAP_SMALL, RADIUS_MEDIUM, RADIUS_SMALL};
+use crate::views::key_chip::key_chip;
+use crate::views::playlists::on_app;
+use crate::views::{GAP_MEDIUM, GAP_SMALL, GAP_TIGHT, RADIUS_MEDIUM, RADIUS_SMALL, section_label};
 
 /// Size of a star's icon.
 const STAR_SIZE: f32 = 13.0;
@@ -174,6 +180,128 @@ pub(crate) fn deck_transition(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaAp
                 )
             })
             .when(!is_editing, |line| line.children(note)),
+    )
+}
+
+/// The mashups the user saved, one row each: clicking one opens the decks
+/// in mashup mode with both tracks, shifts, stems and positions restored,
+/// and its menu deletes it or edits its note.
+pub(crate) fn mashups_section(
+    app: &EuphoriaApp,
+    cx: &mut Context<'_, EuphoriaApp>,
+) -> Option<AnyElement> {
+    if !app.showing_favorites || app.session.favorites().mashups().is_empty() {
+        return None;
+    }
+    let app_handle = cx.entity().downgrade();
+    let palette = app.theme.palette;
+    let notation = app.tag_settings.key_notation;
+    let library = app.session.library();
+    let key_of = |path: &std::path::Path| {
+        library
+            .index_of(path)
+            .and_then(|index| library.track(index))
+            .and_then(|track| track.key())
+    };
+    let rows = app
+        .session
+        .favorites()
+        .mashups()
+        .iter()
+        .enumerate()
+        .map(|(position, mashup)| {
+            let shifted = |key: Option<euphoria_core::Key>, shift: i8| {
+                key.map(|key| key_chip(&key.transposed(shift), &app.theme, notation))
+            };
+            let title = |path: &std::path::Path| {
+                library
+                    .index_of(path)
+                    .and_then(|index| library.track(index))
+                    .map(|track| track.title().to_string())
+                    .unwrap_or_else(|| "Not in the library".to_string())
+            };
+            let note: Option<String> = mashup.note.clone();
+            let tooltip_note = note.clone();
+            div()
+                .id(("saved-mashup", position))
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(GAP_MEDIUM)
+                .px(px(8.0))
+                .py(px(2.0))
+                .rounded(RADIUS_SMALL)
+                .cursor_pointer()
+                .hover(move |style| style.bg(palette.raised))
+                .when_some(tooltip_note, |row, note| {
+                    row.tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx))
+                })
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .children(shifted(key_of(&mashup.a), mashup.a_deck.shift_semitones)),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .children(shifted(key_of(&mashup.b), mashup.b_deck.shift_semitones)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(SMALL_TEXT_SIZE)
+                        .child(format!("{} x {}", title(&mashup.a), title(&mashup.b))),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(SMALL_TEXT_SIZE)
+                        .text_color(palette.text_tertiary)
+                        .child(note.unwrap_or_default()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_saved_mashup(position, cx);
+                }))
+                .test_support()
+                .context_menu({
+                    let row_app = app_handle.clone();
+                    move |menu, _, _| saved_mashup_menu(menu, position, &row_app)
+                })
+                .into_any_element()
+        });
+    Some(
+        div()
+            .id("saved-mashups")
+            .flex()
+            .flex_col()
+            .gap(GAP_TIGHT)
+            .child(section_label("Mashups", &palette))
+            .children(rows)
+            .child(
+                div()
+                    .text_size(SMALL_TEXT_SIZE)
+                    .text_color(palette.text_tertiary)
+                    .child("Click a row to open the pair on the decks."),
+            )
+            .into_any_element(),
+    )
+}
+
+/// The menu of a saved mashup row: its note, or the field to type it in.
+fn saved_mashup_menu(menu: PopupMenu, position: usize, app: &WeakEntity<EuphoriaApp>) -> PopupMenu {
+    menu.item(PopupMenuItem::new("Edit note\u{2026}").on_click(on_app(
+        app,
+        move |this, window, cx| {
+            this.start_editing_mashup_note(position, window, cx);
+        },
+    )))
+    .separator()
+    .item(
+        PopupMenuItem::new("Delete").on_click(on_app(app, move |this, _, cx| {
+            this.delete_saved_mashup(position, cx);
+        })),
     )
 }
 

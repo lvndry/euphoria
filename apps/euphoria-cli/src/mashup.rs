@@ -17,7 +17,7 @@ use euphoria_core::harmony::transition::{
 use euphoria_core::harmony::{
     BpmRange, EnergyRange, Layering, Lineup, MashupMatch, MashupOptions, MashupReason, MashupTrack,
     MixTrack, Side, StemPart, StemProfile, TempoScaling, genre_fits, lineup_line, mashup_lineups,
-    mashups_for, pair_parts,
+    mashups_for, pair_parts, shuffle_ideas,
 };
 use euphoria_core::mashup::{MASHUP_SAMPLE_RATE, MashupDeck, WrittenMashup, write_mashup};
 use euphoria_core::shift::ExistingOutput;
@@ -117,6 +117,15 @@ pub struct MashupArguments {
     /// How many ideas to list.
     #[arg(long, default_value_t = DEFAULT_LIMIT, value_name = "COUNT", conflicts_with = "render")]
     limit: usize,
+    /// Show the ideas in a new order from this seed, spread across the key
+    /// shifts. 0, the default, keeps the ranked order.
+    #[arg(
+        long,
+        default_value_t = 0,
+        value_name = "SEED",
+        conflicts_with = "render"
+    )]
+    shuffle: u64,
     /// Print where the vocals of the best idea, or of the rendered pair,
     /// line up over the other track: the bar each track starts at, the
     /// bars sung and the bars both sing. Needs both tracks in the stem
@@ -420,10 +429,11 @@ fn list_ideas(arguments: &MashupArguments, reference_part: Option<StemPart>) -> 
             candidate.find_stems(stem_cache.as_ref());
         }
     }
-    let ideas: Vec<MashupMatch<'_, Layerable>> = mashups_for(&reference, &candidates, &options)
+    let mut ideas: Vec<MashupMatch<'_, Layerable>> = mashups_for(&reference, &candidates, &options)
         .into_iter()
-        .take(arguments.limit)
         .collect();
+    shuffle_ideas(&mut ideas, arguments.shuffle);
+    ideas.truncate(arguments.limit);
 
     // --lineup: the lineups of the top idea, best first.
     let lineups = if arguments.lineup {
