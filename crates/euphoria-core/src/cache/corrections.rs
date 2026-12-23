@@ -13,13 +13,14 @@
 
 use std::path::Path;
 
+use rusqlite::types::Type;
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::identity::{ContentHash, FileStamp};
 use super::{
     Cache, cache_error, energy_in_column, key_in_column, seconds_since_epoch, tempo_in_column,
 };
-use crate::correction::Correction;
+use crate::correction::{Correction, GridCorrection};
 use crate::error::EuphoriaError;
 use crate::key::Key;
 
@@ -104,8 +105,8 @@ impl Cache {
             self.connection.execute(
                 "INSERT OR REPLACE INTO corrections
                      (content_hash, key, bpm, corrected_at, energy,
-                      key_confirmed, bpm_confirmed)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                      key_confirmed, bpm_confirmed, grid_first_downbeat, grid_bpm)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     content_hash.as_bytes(),
                     correction.key.map(|key| key.to_string()),
@@ -114,6 +115,8 @@ impl Cache {
                     correction.energy,
                     correction.key_confirmed,
                     correction.bpm_confirmed,
+                    correction.grid.map(|grid| grid.first_downbeat_seconds),
+                    correction.grid.map(|grid| grid.bpm),
                 ],
             )
         };
@@ -157,11 +160,11 @@ impl Cache {
                         corrections.corrected_at, analyses.analyzer_version,
                         analyses.key, analyses.bpm, analyses.analyzed_at,
                         analyses.last_known_path, corrections.energy,
-                        analyses.energy
+                        analyses.energy, corrections.grid_first_downbeat, corrections.grid_bpm
                  FROM corrections
                  LEFT JOIN analyses ON analyses.content_hash = corrections.content_hash
                  WHERE corrections.key IS NOT NULL OR corrections.bpm IS NOT NULL
-                       OR corrections.energy IS NOT NULL
+                       OR corrections.energy IS NOT NULL OR corrections.grid_first_downbeat IS NOT NULL
                  ORDER BY corrections.corrected_at, corrections.content_hash",
             )
             .map_err(cache_error(&self.path))?;
@@ -249,7 +252,9 @@ impl Cache {
         let correction: Option<Correction> = self
             .connection
             .query_row(
-                "SELECT key, bpm, energy, key_confirmed, bpm_confirmed FROM corrections WHERE content_hash = ?1",
+                "SELECT key, bpm, energy, key_confirmed, bpm_confirmed,
+                        grid_first_downbeat, grid_bpm
+                 FROM corrections WHERE content_hash = ?1",
                 params![content_hash.as_bytes()],
                 |row| {
                     Ok(Correction {
@@ -258,6 +263,7 @@ impl Cache {
                         energy: stored_energy(row, 2)?,
                         key_confirmed: row.get(3)?,
                         bpm_confirmed: row.get(4)?,
+                        grid: grid_correction_in_columns(row, 5)?,
                     })
                 },
             )
@@ -288,10 +294,38 @@ fn stored_correction_in_row(row: &Row<'_>) -> rusqlite::Result<StoredCorrection>
             energy: stored_energy(row, 9)?,
             key_confirmed: false,
             bpm_confirmed: false,
+            grid: grid_correction_in_columns(row, 11)?,
         },
         corrected_at_seconds: row.get(3)?,
         detected,
     })
+}
+
+/// The grid correction stored in two columns from `first_column`: its
+/// first downbeat and its tempo. Both are null for a correction that sets
+/// no grid; only one of them is a damaged row.
+fn grid_correction_in_columns(
+    row: &Row<'_>,
+    first_column: usize,
+) -> rusqlite::Result<Option<GridCorrection>> {
+    let first_downbeat_seconds: Option<f64> = row.get(first_column)?;
+    let bpm: Option<f64> = row.get(first_column + 1)?;
+    match (first_downbeat_seconds, bpm) {
+        (None, None) => Ok(None),
+        (Some(first_downbeat_seconds), Some(bpm)) => Ok(Some(GridCorrection {
+            first_downbeat_seconds,
+            bpm,
+        })),
+        _ => Err(rusqlite::Error::FromSqlConversionFailure(
+            first_column,
+            Type::Real,
+            format!(
+                "the grid correction is only partly stored: first downbeat \
+                 {first_downbeat_seconds:?}, tempo {bpm:?}"
+            )
+            .into(),
+        )),
+    }
 }
 
 /// The energy stored in `column`. A value that does not fit a `u8` becomes
@@ -315,6 +349,7 @@ mod tests {
     use super::super::test_support::TemporaryFolder;
     use super::*;
     use crate::analysis::TrackAnalysis;
+    use crate::correction::GridCorrection;
     use crate::key::{Key, Mode};
 
     fn analysis() -> TrackAnalysis {
@@ -685,6 +720,46 @@ mod tests {
         assert!(matches!(
             cache.stored_corrections(),
             Err(EuphoriaError::InvalidCorrection { .. })
+        ));
+    }
+
+    #[test]
+    fn a_grid_correction_is_kept_and_read_back() {
+        let folder = TemporaryFolder::new();
+        let track = folder.path().join("track.mp3");
+        std::fs::write(&track, b"audio").unwrap();
+        let mut cache = open(&folder);
+        let correction = e_minor()
+            .with_grid(Some(GridCorrection {
+                first_downbeat_seconds: 0.4,
+                bpm: 124.0,
+            }))
+            .unwrap();
+        cache.set_correction(&track, &correction).unwrap();
+        assert_eq!(
+            open(&folder).verified_correction_for(&track).unwrap(),
+            Some(correction)
+        );
+        assert_eq!(
+            cache.stored_corrections().unwrap()[0].correction,
+            correction
+        );
+        let without_grid = correction.with_grid(None).unwrap();
+        cache.set_correction(&track, &without_grid).unwrap();
+        assert_eq!(cache.correction_for(&track).unwrap(), Some(without_grid));
+
+        let bpm_only = Correction::of_bpm(124.0).unwrap();
+        cache.set_correction(&track, &bpm_only).unwrap();
+        cache
+            .connection
+            .execute(
+                "UPDATE corrections SET grid_first_downbeat = 0.4 WHERE grid_bpm IS NULL",
+                [],
+            )
+            .unwrap();
+        assert!(matches!(
+            cache.verified_correction_for(&track),
+            Err(EuphoriaError::Cache { .. })
         ));
     }
 

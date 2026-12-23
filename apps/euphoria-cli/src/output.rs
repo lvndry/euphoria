@@ -562,6 +562,9 @@ fn set_by_user(edits: &UserEdits) -> Vec<&'static str> {
     if edits.correction.energy.is_some() {
         names.push("energy");
     }
+    if edits.correction.grid.is_some() {
+        names.push("grid");
+    }
     if edits.cues.is_some() {
         names.push("cues");
     }
