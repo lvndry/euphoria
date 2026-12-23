@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn a_readable_field_is_compared_in_any_notation() {
         let detected = key("A minor");
-        for text in ["8A", "Am", "1m", "A minor", "8A - Energy 7"] {
+        for text in ["8A", "08A", "Am", "1m", "01m", "A minor", "8A - Energy 7"] {
             assert_eq!(
                 TagKey::from_text(text).unwrap().compare(detected),
                 TagKeyAgreement::Same,
@@ -238,5 +238,17 @@ mod tests {
         assert_eq!(relative, TagKeyAgreement::Differs(KeyDifference::Relative));
         assert!(relative.is_conflict());
         assert_eq!(relative.as_str(), "relative");
+    }
+
+    #[test]
+    fn a_zero_padded_camelot_key_reads_as_the_same_key() {
+        let padded = TagKey::from_text("08A").unwrap();
+        assert_eq!(padded.text, "08A");
+        assert_eq!(padded.key, Some(key("8A")));
+        assert_eq!(padded.compare(key("A minor")), TagKeyAgreement::Same);
+        let padded_label = TagKey::from_text("05A - Energy 7").unwrap();
+        assert_eq!(padded_label.key, Some(key("5A")));
+        let padded_open_key = TagKey::from_text("01m").unwrap();
+        assert_eq!(padded_open_key.key, Some(key("A minor")));
     }
 }

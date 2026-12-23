@@ -274,12 +274,12 @@ impl GridChoice {
 /// Decides whose grid a track gets: the user's correction beats the
 /// rekordbox grid, which beats the detected one.
 ///
-/// A correction of the tempo is the only correction of the grid, and it
-/// drops the detected grid (see [`Correction::apply`]), so the rekordbox
-/// grid is not brought back over it. A correction of the key alone leaves
-/// the choice to the collection.
+/// A correction of the grid sets the grid, and a correction of the tempo
+/// drops the detected one (see [`Correction::apply`]), so the rekordbox
+/// grid is not brought back over either. A correction of the key alone
+/// leaves the choice to the collection.
 pub fn choose_grid(correction: &Correction, rekordbox: Option<&RekordboxGrid>) -> GridChoice {
-    if correction.bpm.is_some() {
+    if correction.bpm.is_some() || correction.grid.is_some() {
         return GridChoice::User;
     }
     match rekordbox.and_then(RekordboxGrid::usable) {

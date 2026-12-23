@@ -15,7 +15,9 @@ use crate::app::EuphoriaApp;
 use crate::display_settings::TempoPreset;
 use crate::stem_settings::{MODES, mode_label};
 use crate::surface_motion::Modal;
-use crate::tag_settings::{LabelChoice, NotationChoice, ProgramChoice};
+use crate::tag_settings::{
+    LabelChoice, LabelContentChoice, LabelNotationChoice, NotationChoice, ProgramChoice,
+};
 use crate::theme::Palette;
 use crate::track_filters::STAGE_EXPLANATION;
 use crate::views::controls::{segment, segmented, text_link, toggle_row};
@@ -143,6 +145,40 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> An
                 &palette,
             )
             .on_click(cx.listener(move |this, _, _, cx| this.set_label_place(place, cx)))
+            .test_support()
+            .into_any_element()
+        })
+        .collect::<Vec<_>>();
+    let label_contents = LabelContentChoice::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, content)| {
+            let content = *content;
+            segment(
+                ("label-content", index),
+                content.label(),
+                settings.label_content == content,
+                index == 0,
+                &palette,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_label_content(content, cx)))
+            .test_support()
+            .into_any_element()
+        })
+        .collect::<Vec<_>>();
+    let label_notations = LabelNotationChoice::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, notation)| {
+            let notation = *notation;
+            segment(
+                ("label-notation", index),
+                notation.label(),
+                settings.label_notation == notation,
+                index == 0,
+                &palette,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_label_notation(notation, cx)))
             .test_support()
             .into_any_element()
         })
@@ -366,6 +402,41 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> An
             segmented(places, &palette),
             &palette,
         )
+        .into_any_element(),
+    );
+    parts.push(
+        setting(
+            "Label shows",
+            "label-shows",
+            "Which parts the label names: the key, the energy, both, or both with the tempo.",
+            None,
+            segmented(label_contents, &palette),
+            &palette,
+        )
+        .into_any_element(),
+    );
+    parts.push(
+        setting(
+            "Key in label",
+            "key-in-label",
+            "The key inside the label, in another notation than the key field if you choose.",
+            None,
+            segmented(label_notations, &palette),
+            &palette,
+        )
+        .into_any_element(),
+    );
+    parts.push(
+        toggle_row(
+            "pad-camelot",
+            "Zero before single digit Camelot numbers (05A)",
+            "Sorts keys such as 5A next to 12A when a program sorts the tag as text.",
+            settings.pad_camelot,
+            &app.switches,
+            &palette,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_pad_camelot(cx)))
+        .test_support()
         .into_any_element(),
     );
     parts.push(

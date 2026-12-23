@@ -11,14 +11,19 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
-use euphoria_core::harmony::transition::matching_rate;
+use euphoria_core::harmony::transition::{
+    PlanTrack, TrackLanes, matching_rate, sections_from_cues,
+};
 use euphoria_core::harmony::{
-    BpmRange, EnergyRange, Layering, MashupMatch, MashupOptions, MashupReason, MashupTrack,
-    MixTrack, Side, StemPart, StemProfile, TempoScaling, genre_fits, mashups_for, pair_parts,
+    BpmRange, EnergyRange, Layering, Lineup, MashupMatch, MashupOptions, MashupReason, MashupTrack,
+    MixTrack, Side, StemPart, StemProfile, TempoScaling, genre_fits, lineup_line, mashup_lineups,
+    mashups_for, pair_parts,
 };
 use euphoria_core::mashup::{MASHUP_SAMPLE_RATE, MashupDeck, WrittenMashup, write_mashup};
 use euphoria_core::shift::ExistingOutput;
-use euphoria_core::stems::{CachedSeparator, StemCache, StemFiles, layerable_profile};
+use euphoria_core::stems::{
+    CachedSeparator, StemCache, StemFiles, layerable_profile, measure_stem_levels,
+};
 use euphoria_core::{CachedBatch, ContentHash, Key, TrackFilters, read_track_name};
 use serde::Serialize;
 
@@ -112,6 +117,12 @@ pub struct MashupArguments {
     /// How many ideas to list.
     #[arg(long, default_value_t = DEFAULT_LIMIT, value_name = "COUNT", conflicts_with = "render")]
     limit: usize,
+    /// Print where the vocals of the best idea, or of the rendered pair,
+    /// line up over the other track: the bar each track starts at, the
+    /// bars sung and the bars both sing. Needs both tracks in the stem
+    /// cache; without them the lineups are empty and a note says why.
+    #[arg(long)]
+    lineup: bool,
     /// Print JSON instead of text.
     #[arg(long)]
     json: bool,
@@ -414,9 +425,25 @@ fn list_ideas(arguments: &MashupArguments, reference_part: Option<StemPart>) -> 
         .take(arguments.limit)
         .collect();
 
+    // --lineup: the lineups of the top idea, best first.
+    let lineups = if arguments.lineup {
+        match ideas.first() {
+            Some(idea) => pair_lineups(&reference, idea.track),
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+
     let mut standard_output = io::stdout().lock();
     if arguments.json {
-        write_ideas_json(&mut standard_output, &reference, &ideas, reference_part)?;
+        write_ideas_json(
+            &mut standard_output,
+            &reference,
+            &ideas,
+            reference_part,
+            &lineups,
+        )?;
     } else {
         let width = if standard_output.is_terminal() {
             view::terminal_width()
@@ -432,12 +459,29 @@ fn list_ideas(arguments: &MashupArguments, reference_part: Option<StemPart>) -> 
             arguments.key_notation,
             width,
         )?;
+        if arguments.lineup && !lineups.is_empty() {
+            writeln!(
+                standard_output,
+                "{}",
+                Theme::stdout().bold("Line up the vocal")
+            )?;
+            for lineup in &lineups {
+                writeln!(standard_output, "   {}", lineup_line(lineup))?;
+            }
+        }
     }
     standard_output.flush()?;
     drop(standard_output);
 
     let mut report = Vec::new();
     let theme = Theme::stderr();
+    if arguments.lineup && lineups.is_empty() && !ideas.is_empty() {
+        output::write_note(
+            &mut report,
+            &theme,
+            "Separate both tracks into stems (euphoria stems) to see where the vocals line up.",
+        )?;
+    }
     if !arguments.json {
         output::write_failures(&mut report, &theme, &failures)?;
         write_notes(
@@ -674,12 +718,43 @@ struct JsonIdea<'pool> {
 }
 
 #[derive(Serialize)]
+struct JsonLineup {
+    vocal_side: &'static str,
+    vocal_start_bar: usize,
+    instrumental_start_bar: usize,
+    bars: usize,
+    sung_bars: usize,
+    clash_bars: usize,
+    phrase_aligned: bool,
+    score: f32,
+}
+
+fn json_lineup(lineup: &Lineup) -> JsonLineup {
+    JsonLineup {
+        vocal_side: lineup.vocal_side.letter().to_lowercase().leak(),
+        vocal_start_bar: lineup.vocal_start_bar,
+        instrumental_start_bar: lineup.instrumental_start_bar,
+        bars: lineup.bars,
+        sung_bars: lineup.sung_bars,
+        clash_bars: lineup.clash_bars,
+        phrase_aligned: lineup.phrase_aligned,
+        score: (lineup.score * 10.0).round() / 10.0,
+    }
+}
+
+#[derive(Serialize)]
 struct JsonIdeas<'pool> {
     schema_version: u32,
     track: JsonTrack<'pool>,
     part: Option<&'static str>,
     ideas: Vec<JsonIdea<'pool>>,
+    /// Where the vocals of the top idea line up over its track, empty
+    /// without --lineup or without stems.
+    lineups: Vec<JsonLineup>,
 }
+
+/// How many lineups the list shows.
+const LINEUP_LIMIT: usize = 5;
 
 fn round_to_tenths(value: f32) -> f32 {
     (value * 10.0).round() / 10.0
@@ -698,11 +773,13 @@ fn write_ideas_json(
     reference: &Layerable,
     ideas: &[MashupMatch<'_, Layerable>],
     reference_part: Option<StemPart>,
+    lineups: &[Lineup],
 ) -> io::Result<()> {
     let document = JsonIdeas {
         schema_version: output::JSON_SCHEMA_VERSION,
         track: json_track(reference),
         part: reference_part.map(StemPart::name),
+        lineups: lineups.iter().map(json_lineup).collect(),
         ideas: ideas
             .iter()
             .enumerate()
@@ -722,6 +799,37 @@ fn write_ideas_json(
     };
     serde_json::to_writer_pretty(&mut *writer, &document)?;
     writeln!(writer)
+}
+
+/// The bars of a track on its own beat grid, with its stems measured,
+/// for the lineup finder. None without a grid.
+fn lineup_lanes(track: &Layerable) -> Option<TrackLanes> {
+    let analysis = &track.track.analysis;
+    let grid = analysis.beat_grid?;
+    let cues = euphoria_core::TrackCues::automatic(&analysis.cues).cues;
+    let sections = sections_from_cues(&cues, &grid);
+    let levels = track
+        .stems
+        .as_ref()
+        .and_then(|(files, _)| measure_stem_levels(files).ok());
+    Some(TrackLanes::of(
+        &PlanTrack {
+            analysis,
+            sections: &sections,
+            energy: &[],
+            stems: levels.as_ref(),
+        },
+        &grid,
+    ))
+}
+
+/// The ranked lineups of the pair: A the instrumental, B the vocals.
+fn pair_lineups(instrumental: &Layerable, vocal: &Layerable) -> Vec<Lineup> {
+    let (Some(instrumental), Some(vocal)) = (lineup_lanes(instrumental), lineup_lanes(vocal))
+    else {
+        return Vec::new();
+    };
+    mashup_lineups(&instrumental, &vocal, Side::Candidate, LINEUP_LIMIT)
 }
 
 /// One deck of the render, as it was set up.
@@ -822,6 +930,18 @@ fn render_pair(
         &mut separator,
     )?;
     let layers = [deck_a.layer(), deck_b.layer()];
+    let lineups = if arguments.lineup {
+        pair_lineups(&reference, &candidate)
+    } else {
+        Vec::new()
+    };
+    if arguments.lineup && lineups.is_empty() {
+        output::write_note(
+            &mut io::stderr().lock(),
+            &Theme::stderr(),
+            "Separate both tracks into stems (euphoria stems) to see where the vocals line up.",
+        )?;
+    }
     let existing = if arguments.force {
         ExistingOutput::Replace
     } else {
@@ -847,7 +967,7 @@ fn render_pair(
     ];
     let mut standard_output = io::stdout().lock();
     if arguments.json {
-        write_render_json(&mut standard_output, &written, &decks)?;
+        write_render_json(&mut standard_output, &written, &decks, &lineups)?;
     } else {
         write_render(
             &mut standard_output,
@@ -856,6 +976,16 @@ fn render_pair(
             &decks,
             arguments.key_notation,
         )?;
+        if !lineups.is_empty() {
+            writeln!(
+                standard_output,
+                "{}",
+                Theme::stdout().bold("Line up the vocal")
+            )?;
+            for lineup in &lineups {
+                writeln!(standard_output, "   {}", lineup_line(lineup))?;
+            }
+        }
     }
     standard_output.flush()?;
     if !arguments.json && written.gain < 1.0 {
@@ -996,6 +1126,9 @@ struct JsonRender<'pool> {
     turned_down_db: f32,
     a: JsonDeck<'pool>,
     b: JsonDeck<'pool>,
+    /// Where the vocals of B line up over A, best first, empty without
+    /// --lineup or without stems.
+    lineups: Vec<JsonLineup>,
 }
 
 fn json_deck(deck: &RenderedDeck) -> JsonDeck<'_> {
@@ -1012,6 +1145,7 @@ fn write_render_json(
     writer: &mut impl Write,
     written: &WrittenMashup,
     decks: &[RenderedDeck; 2],
+    lineups: &[Lineup],
 ) -> io::Result<()> {
     let [deck_a, deck_b] = decks;
     let document = JsonRender {
@@ -1022,6 +1156,7 @@ fn write_render_json(
         turned_down_db: ((-20.0 * written.gain.log10()) * 10.0).round() / 10.0,
         a: json_deck(deck_a),
         b: json_deck(deck_b),
+        lineups: lineups.iter().map(json_lineup).collect(),
     };
     serde_json::to_writer_pretty(&mut *writer, &document)?;
     writeln!(writer)
@@ -1050,6 +1185,60 @@ mod tests {
         assert!(parse_stem_choice("c=vocals").is_err());
         assert!(parse_stem_choice("a=drums").is_err());
         assert!(parse_stem_choice("vocals").is_err());
+    }
+
+    #[test]
+    fn lineups_without_stems_or_grids_are_empty_and_the_json_names_them() {
+        let bare = |bpm: Option<f64>| {
+            Layerable::of(PoolTrack {
+                path: PathBuf::from(format!("bare-{bpm:?}.flac")),
+                artist: None,
+                title: None,
+                analysis: euphoria_core::TrackAnalysis {
+                    duration_seconds: 240.0,
+                    key: None,
+                    bpm: bpm.map(|bpm| bpm as f32),
+                    energy: None,
+                    tuning_cents: None,
+                    key_runner_up: None,
+                    key_score_margin: None,
+                    key_source: None,
+                    loudness_range_lu: None,
+                    pitch_class_profile: None,
+                    tempo_estimate: None,
+                    tempo_score_margin: None,
+                    tempo_octave_evidence: None,
+                    beat_grid: bpm.map(|bpm| euphoria_core::BeatGrid {
+                        first_downbeat_seconds: 0.0,
+                        bpm,
+                        salience: 3.0,
+                        drift_seconds: None,
+                    }),
+                    cues: Vec::new(),
+                    key_timeline: Vec::new(),
+                    quality: None,
+                },
+            })
+        };
+        // Without beat grids there are no lanes and no lineups.
+        assert!(pair_lineups(&bare(None), &bare(None)).is_empty());
+        // With grids but no stems the lanes exist and the finder says
+        // nothing, and the JSON shape is checked.
+        let lineup = Lineup {
+            vocal_side: Side::Candidate,
+            vocal_start_bar: 32,
+            instrumental_start_bar: 64,
+            bars: 16,
+            sung_bars: 12,
+            clash_bars: 2,
+            phrase_aligned: true,
+            score: 18.0,
+        };
+        let json = json_lineup(&lineup);
+        assert_eq!(json.vocal_side, "b");
+        assert_eq!(json.vocal_start_bar, 32);
+        assert_eq!(json.clash_bars, 2);
+        assert!(json.phrase_aligned);
     }
 
     #[test]

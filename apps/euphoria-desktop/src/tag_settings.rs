@@ -7,7 +7,7 @@
 //! names that stay the same between versions, and turned into the core's
 //! write options.
 
-use euphoria_core::tags::{DjSoftware, KeyNotation, LabelPlacement, TagWriteOptions};
+use euphoria_core::tags::{DjSoftware, KeyNotation, LabelContent, LabelPlacement, TagWriteOptions};
 use serde::{Deserialize, Serialize};
 
 /// The DJ program whose tag fields are written.
@@ -136,27 +136,44 @@ pub(crate) enum LabelChoice {
     CommentStart,
     /// After the comment.
     CommentEnd,
+    /// The comment becomes only the label.
+    CommentReplace,
     /// In front of the grouping.
     Grouping,
+    /// In front of the title, which is what the DJ program shows as the
+    /// track's name.
+    TitleStart,
+    /// After the title.
+    TitleEnd,
+    /// In front of the artist.
+    ArtistStart,
     /// Nowhere: the energy is not written.
     None,
 }
 
 impl LabelChoice {
     /// Every place, in the order the settings list them.
-    pub(crate) const ALL: [LabelChoice; 4] = [
+    pub(crate) const ALL: [LabelChoice; 8] = [
         LabelChoice::CommentStart,
         LabelChoice::CommentEnd,
+        LabelChoice::CommentReplace,
         LabelChoice::Grouping,
+        LabelChoice::TitleStart,
+        LabelChoice::TitleEnd,
+        LabelChoice::ArtistStart,
         LabelChoice::None,
     ];
 
     /// Where the label goes, in a few words.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            LabelChoice::CommentStart => "Start of the comment",
-            LabelChoice::CommentEnd => "End of the comment",
-            LabelChoice::Grouping => "Start of the grouping",
+            LabelChoice::CommentStart => "Start of comment",
+            LabelChoice::CommentEnd => "End of comment",
+            LabelChoice::CommentReplace => "Replace comment",
+            LabelChoice::Grouping => "Start of grouping",
+            LabelChoice::TitleStart => "Start of title",
+            LabelChoice::TitleEnd => "End of title",
+            LabelChoice::ArtistStart => "Start of artist",
             LabelChoice::None => "Nowhere",
         }
     }
@@ -165,8 +182,102 @@ impl LabelChoice {
         match self {
             LabelChoice::CommentStart => LabelPlacement::CommentStart,
             LabelChoice::CommentEnd => LabelPlacement::CommentEnd,
+            LabelChoice::CommentReplace => LabelPlacement::CommentReplace,
             LabelChoice::Grouping => LabelPlacement::Grouping,
+            LabelChoice::TitleStart => LabelPlacement::TitleStart,
+            LabelChoice::TitleEnd => LabelPlacement::TitleEnd,
+            LabelChoice::ArtistStart => LabelPlacement::ArtistStart,
             LabelChoice::None => LabelPlacement::None,
+        }
+    }
+}
+
+/// What the label says: the key, the energy, both, or both with the
+/// tempo between them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum LabelContentChoice {
+    /// The key and the energy.
+    #[default]
+    KeyAndEnergy,
+    /// The key only.
+    Key,
+    /// The energy only.
+    Energy,
+    /// The key, the tempo and the energy.
+    KeyTempoAndEnergy,
+}
+
+impl LabelContentChoice {
+    /// Every content, in the order the settings list them.
+    pub(crate) const ALL: [LabelContentChoice; 4] = [
+        LabelContentChoice::KeyAndEnergy,
+        LabelContentChoice::Key,
+        LabelContentChoice::Energy,
+        LabelContentChoice::KeyTempoAndEnergy,
+    ];
+
+    /// What the label shows, in a few words.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            LabelContentChoice::KeyAndEnergy => "Key and energy",
+            LabelContentChoice::Key => "Key",
+            LabelContentChoice::Energy => "Energy",
+            LabelContentChoice::KeyTempoAndEnergy => "Key, tempo and energy",
+        }
+    }
+
+    pub(crate) fn content(self) -> LabelContent {
+        match self {
+            LabelContentChoice::KeyAndEnergy => LabelContent::KeyAndEnergy,
+            LabelContentChoice::Key => LabelContent::Key,
+            LabelContentChoice::Energy => LabelContent::Energy,
+            LabelContentChoice::KeyTempoAndEnergy => LabelContent::KeyTempoAndEnergy,
+        }
+    }
+}
+
+/// The notation of the key inside the label: the same as the key field,
+/// or one chosen for the label alone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum LabelNotationChoice {
+    /// The key field's notation.
+    #[default]
+    SameAsKeyField,
+    /// Camelot codes such as 8A.
+    Camelot,
+    /// Musical names such as Am.
+    Musical,
+    /// Open Key codes such as 1m.
+    OpenKey,
+}
+
+impl LabelNotationChoice {
+    /// Every notation, in the order the settings list them.
+    pub(crate) const ALL: [LabelNotationChoice; 4] = [
+        LabelNotationChoice::SameAsKeyField,
+        LabelNotationChoice::Camelot,
+        LabelNotationChoice::Musical,
+        LabelNotationChoice::OpenKey,
+    ];
+
+    /// The notation, in a few words.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            LabelNotationChoice::SameAsKeyField => "Same as key field",
+            LabelNotationChoice::Camelot => "Camelot",
+            LabelNotationChoice::Musical => "Musical",
+            LabelNotationChoice::OpenKey => "Open Key",
+        }
+    }
+
+    pub(crate) fn key_notation(self) -> Option<KeyNotation> {
+        match self {
+            LabelNotationChoice::SameAsKeyField => None,
+            LabelNotationChoice::Camelot => Some(KeyNotation::Camelot),
+            LabelNotationChoice::Musical => Some(KeyNotation::Musical),
+            LabelNotationChoice::OpenKey => Some(KeyNotation::OpenKey),
         }
     }
 }
@@ -191,6 +302,13 @@ pub(crate) struct TagSettings {
     /// default is never mistaken for one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) label: Option<LabelChoice>,
+    /// What the label says.
+    pub(crate) label_content: LabelContentChoice,
+    /// The notation of the key inside the label.
+    pub(crate) label_notation: LabelNotationChoice,
+    /// Camelot numbers 1 to 9 take a leading zero, "05A", in the key
+    /// field and in the label.
+    pub(crate) pad_camelot: bool,
     /// Whether the tempo is written.
     pub(crate) write_tempo: bool,
     /// Whether the track's cues and beat grid are written as Serato cue
@@ -221,6 +339,12 @@ struct StoredTagSettings {
     program: ProgramChoice,
     key_notation: NotationChoice,
     label: Option<LabelChoice>,
+    #[serde(default)]
+    label_content: LabelContentChoice,
+    #[serde(default)]
+    label_notation: LabelNotationChoice,
+    #[serde(default)]
+    pad_camelot: bool,
     write_tempo: bool,
     write_cue_markers: bool,
     replace_cues: bool,
@@ -238,6 +362,9 @@ impl Default for StoredTagSettings {
             program: current.program,
             key_notation: current.key_notation,
             label: current.label,
+            label_content: current.label_content,
+            label_notation: current.label_notation,
+            pad_camelot: current.pad_camelot,
             write_tempo: current.write_tempo,
             write_cue_markers: current.write_cue_markers,
             replace_cues: current.replace_cues,
@@ -267,6 +394,9 @@ impl From<StoredTagSettings> for TagSettings {
             program: stored.program,
             key_notation: stored.key_notation,
             label,
+            label_content: stored.label_content,
+            label_notation: stored.label_notation,
+            pad_camelot: stored.pad_camelot,
             write_tempo: stored.write_tempo,
             write_cue_markers: stored.write_cue_markers,
             replace_cues: stored.replace_cues,
@@ -285,6 +415,9 @@ impl Default for TagSettings {
             program: ProgramChoice::default(),
             key_notation: NotationChoice::default(),
             label: None,
+            label_content: LabelContentChoice::default(),
+            label_notation: LabelNotationChoice::default(),
+            pad_camelot: false,
             write_tempo: ProgramChoice::default()
                 .dj_software()
                 .writes_bpm_by_default(),
@@ -333,6 +466,9 @@ impl TagSettings {
             key_notation: self.key_notation.key_notation(),
             write_bpm: self.write_tempo,
             label: self.effective_label().placement(),
+            label_content: self.label_content.content(),
+            label_notation: self.label_notation.key_notation(),
+            pad_camelot: self.pad_camelot,
             preset: self.program.dj_software(),
             keep_existing: !self.replace_existing,
             skip_low_confidence: !self.include_low_confidence,
@@ -409,7 +545,7 @@ mod tests {
         let loaded: TagSettings = serde_json::from_str(&stored).unwrap();
         assert_eq!(loaded.label, Some(LabelChoice::CommentStart));
         let untouched = serde_json::to_string(&TagSettings::default()).unwrap();
-        assert!(!untouched.contains("label"), "{untouched}");
+        assert!(!untouched.contains(r#""label":"#), "{untouched}");
     }
 
     #[test]
@@ -461,6 +597,7 @@ mod tests {
                 preset: DjSoftware::Traktor,
                 keep_existing: false,
                 skip_low_confidence: false,
+                ..TagWriteOptions::default()
             }
         );
     }
@@ -476,15 +613,20 @@ mod tests {
             colour_cues_by_energy: false,
             ..TagSettings::default()
         };
-        assert_eq!(
-            serde_json::to_string(&settings).unwrap(),
-            concat!(
-                r#"{"program":"virtualdj","key_notation":"open-key","#,
-                r#""label":"comment-end","write_tempo":true,"write_cue_markers":true,"#,
-                r#""replace_cues":false,"colour_cues_by_energy":false,"replace_existing":false,"#,
-                r#""include_low_confidence":false,"write_after_analysis":true,"schema":1}"#
-            )
+        let stored = serde_json::to_string(&settings).unwrap();
+        assert!(stored.contains(r#""replace_cues":false"#), "{stored}");
+        assert!(stored.contains(r#""label":"comment-end""#), "{stored}");
+        assert!(
+            stored.contains(r#""label_content":"key-and-energy""#),
+            "{stored}"
         );
+        assert!(
+            stored.contains(r#""label_notation":"same-as-key-field""#),
+            "{stored}"
+        );
+        assert!(stored.contains(r#""pad_camelot":false"#), "{stored}");
+        let loaded: TagSettings = serde_json::from_str(&stored).unwrap();
+        assert_eq!(loaded, settings);
         let engine: TagSettings = serde_json::from_str(r#"{"program":"engine-dj"}"#).unwrap();
         assert_eq!(engine.program, ProgramChoice::EngineDj);
         assert!(engine.colour_cues_by_energy);
@@ -494,6 +636,45 @@ mod tests {
             !engine.write_cue_markers,
             "a setting that was not there takes its default"
         );
+        assert_eq!(engine.label_content, LabelContentChoice::KeyAndEnergy);
+        assert_eq!(engine.label_notation, LabelNotationChoice::SameAsKeyField);
+        assert!(!engine.pad_camelot);
+    }
+
+    #[test]
+    fn the_label_content_notation_and_padding_reach_the_write_options() {
+        let settings = TagSettings {
+            label_content: LabelContentChoice::KeyTempoAndEnergy,
+            label_notation: LabelNotationChoice::Musical,
+            pad_camelot: true,
+            ..TagSettings::default()
+        };
+        let options = settings.write_options();
+        assert_eq!(options.label_content, LabelContent::KeyTempoAndEnergy);
+        assert_eq!(options.label_notation, Some(KeyNotation::Musical));
+        assert!(options.pad_camelot);
+        let follows = TagSettings::default().write_options();
+        assert_eq!(follows.label_content, LabelContent::KeyAndEnergy);
+        assert_eq!(follows.label_notation, None);
+        assert!(!follows.pad_camelot);
+    }
+
+    #[test]
+    fn every_label_place_is_offered_with_a_plain_name() {
+        assert_eq!(LabelChoice::ALL.len(), 8);
+        let names: Vec<&str> = LabelChoice::ALL.iter().map(|place| place.label()).collect();
+        for expected in [
+            "Start of comment",
+            "End of comment",
+            "Replace comment",
+            "Start of grouping",
+            "Start of title",
+            "End of title",
+            "Start of artist",
+            "Nowhere",
+        ] {
+            assert!(names.contains(&expected), "{expected}");
+        }
     }
 
     #[test]

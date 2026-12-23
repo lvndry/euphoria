@@ -224,6 +224,15 @@ pub struct EngineArguments {
     /// notation set in its preferences.
     #[arg(long, value_enum, default_value_t, value_name = "NOTATION")]
     key_notation: TraktorKeyNotationChoice,
+    /// What the label says: the key, the energy, both, or both with the
+    /// tempo between them, as "8A - 124 - Energy 7". The default is
+    /// `key-energy`.
+    #[arg(long, value_enum, default_value_t, value_name = "WHAT")]
+    label_content: ExportLabelContentChoice,
+    /// Camelot numbers 1 to 9 in the label take a leading zero, "05A", so
+    /// that text sorting keeps them together.
+    #[arg(long)]
+    pad_camelot: bool,
     /// Write each track's beat grid, except grids rated low confidence, on
     /// tracks Engine DJ has analysed.
     #[arg(long)]
@@ -265,6 +274,8 @@ enum EngineLabelChoice {
     CommentStart,
     /// After the comment.
     CommentEnd,
+    /// The comment becomes only the label.
+    CommentReplace,
     /// Nowhere: the energy is not written.
     None,
 }
@@ -274,6 +285,7 @@ impl From<EngineLabelChoice> for LabelPlacement {
         match choice {
             EngineLabelChoice::CommentStart => LabelPlacement::CommentStart,
             EngineLabelChoice::CommentEnd => LabelPlacement::CommentEnd,
+            EngineLabelChoice::CommentReplace => LabelPlacement::CommentReplace,
             EngineLabelChoice::None => LabelPlacement::None,
         }
     }
@@ -308,6 +320,8 @@ enum LabelChoice {
     CommentStart,
     /// After the comment.
     CommentEnd,
+    /// The comment becomes only the label.
+    CommentReplace,
     /// In front of the grouping.
     Grouping,
     /// Nowhere: the energy is not written.
@@ -319,8 +333,38 @@ impl From<LabelChoice> for LabelPlacement {
         match choice {
             LabelChoice::CommentStart => LabelPlacement::CommentStart,
             LabelChoice::CommentEnd => LabelPlacement::CommentEnd,
+            LabelChoice::CommentReplace => LabelPlacement::CommentReplace,
             LabelChoice::Grouping => LabelPlacement::Grouping,
             LabelChoice::None => LabelPlacement::None,
+        }
+    }
+}
+
+/// What the label says, and whether its Camelot numbers take a leading
+/// zero. Both exports pass these to the label builder; the title, artist
+/// and comment-replace placements are refused by the exports themselves.
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+enum ExportLabelContentChoice {
+    /// The key and the energy.
+    #[default]
+    KeyEnergy,
+    /// The key only.
+    Key,
+    /// The energy only.
+    Energy,
+    /// The key, the tempo and the energy.
+    KeyTempoEnergy,
+}
+
+impl From<ExportLabelContentChoice> for euphoria_core::tags::LabelContent {
+    fn from(choice: ExportLabelContentChoice) -> Self {
+        match choice {
+            ExportLabelContentChoice::KeyEnergy => euphoria_core::tags::LabelContent::KeyAndEnergy,
+            ExportLabelContentChoice::Key => euphoria_core::tags::LabelContent::Key,
+            ExportLabelContentChoice::Energy => euphoria_core::tags::LabelContent::Energy,
+            ExportLabelContentChoice::KeyTempoEnergy => {
+                euphoria_core::tags::LabelContent::KeyTempoAndEnergy
+            }
         }
     }
 }
@@ -347,6 +391,15 @@ pub struct VirtualDjArguments {
     /// the key in the notation set in its own options.
     #[arg(long, value_enum, default_value_t, value_name = "NOTATION")]
     key_notation: TraktorKeyNotationChoice,
+    /// What the label says: the key, the energy, both, or both with the
+    /// tempo between them, as "8A - 124 - Energy 7". The default is
+    /// `key-energy`.
+    #[arg(long, value_enum, default_value_t, value_name = "WHAT")]
+    label_content: ExportLabelContentChoice,
+    /// Camelot numbers 1 to 9 in the label take a leading zero, "05A", so
+    /// that text sorting keeps them together.
+    #[arg(long)]
+    pad_camelot: bool,
     /// Write each track's beat grid, except grids rated low confidence,
     /// which VirtualDJ keeps its own for.
     #[arg(long)]
@@ -852,6 +905,8 @@ fn export_to_virtualdj(arguments: &VirtualDjArguments) -> Result<ExitCode> {
         label: arguments.label.into(),
         label_notation: arguments.key_notation.into(),
         replace_cues: arguments.replace_cues,
+        label_content: arguments.label_content.into(),
+        pad_camelot: arguments.pad_camelot,
     };
 
     let now = ModifiedTime::now();
@@ -1104,6 +1159,8 @@ fn export_to_engine(arguments: &EngineArguments) -> Result<ExitCode> {
         label: arguments.label.into(),
         label_notation: arguments.key_notation.into(),
         replace_cues: arguments.replace_cues,
+        label_content: arguments.label_content.into(),
+        pad_camelot: arguments.pad_camelot,
     };
     let now = ModifiedTime::now();
     let backup = program_files::engine_backup_path(&library, now);

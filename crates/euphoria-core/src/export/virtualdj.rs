@@ -46,9 +46,8 @@ use super::rekordbox::{
 use crate::cue_colours::energy_cue_colour;
 use crate::error::{EuphoriaError, ExportProblem};
 use crate::key::{Key, Mode};
-use crate::tags::KeyNotation;
-use crate::tags::LabelPlacement;
 use crate::tags::label::{label_text, with_label};
+use crate::tags::{KeyNotation, LabelContent, LabelPlacement, TagValues, TagWriteOptions};
 
 const ROOT_ELEMENT: &str = "VirtualDJ_Database";
 const BYTE_ORDER_MARK: char = '\u{feff}';
@@ -63,9 +62,11 @@ const SHARP_TONIC_NAMES: [&str; 12] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct VirtualDjOptions {
     /// Where the key and energy label, such as "8A - Energy 7", goes: the
-    /// start or the end of `<Comment>`, the start of `Grouping` in
-    /// `<Tags>`, or nowhere. The text already there is kept, and a label an
-    /// earlier export left is replaced.
+    /// start or the end of `<Comment>`, the comment replaced, the start of
+    /// `Grouping` in `<Tags>`, or nowhere. The text already there is kept,
+    /// and a label an earlier export left is replaced. The title, artist
+    /// and comment placements of a file write are refused, see
+    /// [`VirtualDjOptions::validate`].
     pub label: LabelPlacement,
     /// How the key is spelled in the label. The `Key` attributes are
     /// always musical names, which VirtualDJ converts for display.
@@ -75,6 +76,40 @@ pub struct VirtualDjOptions {
     /// none. The beat grid rules and every other field are the same either
     /// way.
     pub replace_cues: bool,
+    /// What the label says: the key, the energy, both, or both with the
+    /// tempo between them. The tempo is written as a whole number.
+    pub label_content: LabelContent,
+    /// Camelot numbers 1 to 9 in the label take a leading zero, "05A".
+    pub pad_camelot: bool,
+}
+
+impl VirtualDjOptions {
+    /// The options, checked. Fails with [`EuphoriaError::VirtualDjDatabase`]
+    /// naming the allowed values when the placement is one an export to a
+    /// DJ program cannot write: a database shows its own title and artist
+    /// columns.
+    pub fn validate(&self, database: &Path) -> Result<(), EuphoriaError> {
+        if self.label.is_supported_by_exports() {
+            return Ok(());
+        }
+        Err(EuphoriaError::VirtualDjDatabase {
+            path: database.to_path_buf(),
+            reason: format!(
+                "VirtualDJ cannot put the label in the title or the artist: choose {}",
+                LabelPlacement::supported_export_names()
+            ),
+        })
+    }
+
+    /// The write options whose label these settings build.
+    fn label_options(&self) -> TagWriteOptions {
+        TagWriteOptions {
+            label_notation: Some(self.label_notation),
+            label_content: self.label_content,
+            pad_camelot: self.pad_camelot,
+            ..TagWriteOptions::default()
+        }
+    }
 }
 
 /// One track to write, with the energy rating that goes into its label.
@@ -275,6 +310,7 @@ pub fn update_database_file(
     tracks: &[VirtualDjTrack<'_>],
     options: &VirtualDjOptions,
 ) -> Result<DatabaseMerge, EuphoriaError> {
+    options.validate(database)?;
     let original = read_database(database)?;
     let merge = merge_database(&original, database, tracks, options, |file_path| {
         std::fs::canonicalize(file_path).ok()
@@ -303,6 +339,7 @@ pub fn preview_database_update(
     tracks: &[VirtualDjTrack<'_>],
     options: &VirtualDjOptions,
 ) -> Result<DatabaseMerge, EuphoriaError> {
+    options.validate(database)?;
     let original = read_database(database)?;
     merge_database(&original, database, tracks, options, |file_path| {
         std::fs::canonicalize(file_path).ok()
@@ -488,7 +525,15 @@ fn song_edits(
         .first_beat
         .filter(|_| seconds_per_beat.is_some())
         .map(|first_beat| format!("{:.6}", first_beat.as_secs_f64()));
-    let label = label_text(track.key, entry.energy, options.label_notation);
+    let label = label_text(
+        TagValues {
+            key: track.key,
+            bpm: track.bpm.map(|bpm| bpm as f32),
+            energy: entry.energy,
+            ..TagValues::default()
+        },
+        &options.label_options(),
+    );
 
     let mut tag_values: Vec<(&str, String)> = Vec::new();
     if let Some(seconds_per_beat) = &seconds_per_beat {
@@ -499,7 +544,7 @@ fn song_edits(
     }
     if let (Some(label), LabelPlacement::Grouping) = (&label, options.label) {
         let existing = child("Tags").and_then(|tags| tags.attribute("Grouping"));
-        tag_values.push(("Grouping", with_label(label, existing, false)));
+        tag_values.push(("Grouping", with_label(label, existing, false, false)));
     }
     let tags = child("Tags");
     match tags {
@@ -511,15 +556,18 @@ fn song_edits(
     }
 
     let comment = child("Comment");
+    let replaces_comment = options.label == LabelPlacement::CommentReplace;
     let comment_label = match options.label {
         LabelPlacement::CommentStart => label.as_ref().map(|label| (label, false)),
         LabelPlacement::CommentEnd => label.as_ref().map(|label| (label, true)),
+        LabelPlacement::CommentReplace => label.as_ref().map(|label| (label, false)),
         LabelPlacement::Grouping | LabelPlacement::None => None,
+        LabelPlacement::TitleStart | LabelPlacement::TitleEnd | LabelPlacement::ArtistStart => None,
     };
     if let Some((label, at_end)) = comment_label {
         match comment {
             Some(comment) => {
-                if let Some(edit) = comment_edit(text, comment, label, at_end)? {
+                if let Some(edit) = comment_edit(text, comment, label, at_end, replaces_comment)? {
                     edits.push(edit);
                 }
             }
@@ -752,13 +800,14 @@ fn comment_edit(
     comment: Node<'_, '_>,
     label: &str,
     at_end: bool,
+    replaces: bool,
 ) -> Result<Option<Edit>, EuphoriaError> {
     if comment.children().any(|node| !node.is_text()) {
         return Ok(None);
     }
     let existing: String = comment.children().filter_map(|node| node.text()).collect();
     let existing = (!existing.is_empty()).then_some(existing);
-    let new = with_label(label, existing.as_deref(), at_end);
+    let new = with_label(label, existing.as_deref(), at_end, replaces);
     if existing.as_deref() == Some(new.as_str()) {
         return Ok(None);
     }
