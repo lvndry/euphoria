@@ -5,7 +5,9 @@
 //! harmonic rules live in `euphoria_core::harmony`; this module only passes
 //! the library through them.
 
-use euphoria_core::harmony::{MixOptions, MixTrack, Relation, mixes_into};
+use euphoria_core::harmony::{
+    EnergyDirection, MatchScore, MixOptions, MixTrack, Relation, mixes_into,
+};
 use euphoria_core::{Key, Mode};
 
 use crate::decks::SuggestionFilter;
@@ -41,6 +43,9 @@ pub(crate) struct MixSuggestion {
     /// True when the user marked the transition from the selected track
     /// into this one.
     pub(crate) is_favorite: bool,
+    /// How the ranking would score it: the fit and, in a tooltip, every
+    /// part. Key moves that do not mix score as the boldest step.
+    pub(crate) score: MatchScore,
 }
 
 /// A track as it would be with its key shifted, for finding what it mixes
@@ -104,6 +109,7 @@ pub(crate) fn suggestions(
                     .filter(|(from, _)| *from > 0.0)
                     .map(|(from, to)| (to / from - 1.0) * 100.0),
                 is_favorite: true,
+                score: mix_score(shifted.track, track),
             })
         })
         .collect();
@@ -131,11 +137,44 @@ pub(crate) fn suggestions(
                     relation: Some(mix.relation),
                     tempo_difference_percent: mix.tempo.map(|tempo| tempo.difference_percent),
                     is_favorite: false,
+                    score: scored_score(&mix),
                 })
             }),
     );
     suggested.truncate(limit);
     suggested
+}
+
+/// The score of a marked transition: its keys may not mix by the rules, so
+/// the key step is the favorite part's business, and the tempo and the
+/// energy are weighed as far as the direction asked for none.
+fn mix_score<Track: MixTrack + ?Sized>(reference: &Track, candidate: &Track) -> MatchScore {
+    let percent = reference
+        .bpm()
+        .zip(candidate.bpm())
+        .filter(|(from, _)| *from > 0.0)
+        .map(|(from, to)| (to / from - 1.0) * 100.0)
+        .map_or(0.0, |percent| percent.abs());
+    let energy = reference
+        .energy()
+        .zip(candidate.energy())
+        .map(|(from, to)| (to - from).abs())
+        .unwrap_or(1.5)
+        * 2.0;
+    MatchScore {
+        relation: 0.0,
+        tempo: percent,
+        energy,
+        favorite: -8.0,
+        total: percent + energy - 8.0,
+    }
+}
+
+/// The score of a candidate the core kept: the core's own weighting.
+fn scored_score<Track: MixTrack + ?Sized>(
+    mix: &euphoria_core::harmony::MixMatch<'_, Track>,
+) -> MatchScore {
+    MatchScore::of(mix, EnergyDirection::Same, 0.0)
 }
 
 /// Every other key the core counts as mixing with `key` by default.

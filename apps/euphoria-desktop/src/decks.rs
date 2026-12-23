@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use euphoria_core::harmony::transition::TrackLanes;
 use euphoria_core::harmony::{
-    BpmRange, EnergyDirection, EnergyRange, Lineup, MashupOptions, MixOptions, Relation, Side,
-    StemPairing, next_tracks_favoring,
+    BpmRange, EnergyDirection, EnergyRange, Lineup, MashupOptions, MatchScore, MixOptions,
+    Relation, Side, StemPairing,
 };
 use euphoria_core::stems::StemFiles;
 use euphoria_core::{SectionCue, TrackAnalysis};
@@ -27,8 +27,10 @@ use crate::deck_audio::{
 };
 use crate::library::Track;
 use crate::mashup::{DeckSetup, MashupIdea, StemLibrary};
+use crate::next_rail::EnergyChoice;
 use crate::playback::{OpenRequest, PlaybackProblem, StemMix, Voice};
 use crate::playlists::PlaylistId;
+use crate::suggestion_hints::{FilterHint, ListQuery};
 use crate::views::waveform::SeenBounds;
 
 /// How hard the decks work: the share of one core each deck takes, and the
@@ -392,6 +394,8 @@ pub(crate) struct NextTrack {
     pub(crate) energy_difference: Option<f32>,
     /// True when the user marked the transition from deck A into it.
     pub(crate) is_favorite: bool,
+    /// How the ranking scored it: the fit and, in a tooltip, every part.
+    pub(crate) score: MatchScore,
 }
 
 /// The decks, their mixer and the suggestions.
@@ -414,6 +418,9 @@ pub(crate) struct Decks {
     /// is not.
     pub(crate) filter_problem: Option<String>,
     pub(crate) suggestions: Vec<NextTrack>,
+    /// The filter that hides the most tracks from a short suggestion list,
+    /// named under it with a way to turn it off.
+    pub(crate) suggestion_hint: Option<FilterHint>,
     /// The window of the plan of A into B the decks show, as an index into
     /// the plan's windows.
     pub(crate) plan_window: usize,
@@ -531,6 +538,7 @@ impl Default for Decks {
             filter: SuggestionFilter::default(),
             filter_problem: None,
             suggestions: Vec::new(),
+            suggestion_hint: None,
             plan_window: 0,
             suggestions_scroll: gpui::ScrollHandle::new(),
             requested_suggestion_plans: None,
@@ -1278,49 +1286,40 @@ impl EuphoriaApp {
             return;
         }
         let library = self.session.library();
-        let Some(playing) = self
+        let Some(playing_index) = self
             .decks
             .view(DeckId::A)
             .track_index
-            .and_then(|index| library.track(index))
+            .filter(|index| library.track(*index).is_some())
         else {
             self.decks.suggestions.clear();
+            self.decks.suggestion_hint = None;
             return;
         };
         let indexes = self.suggestion_indexes();
-        let filter = &self.decks.filter;
-        let candidates: Vec<&Track> = indexes
+        let ranked = ListQuery {
+            reference_index: playing_index,
+            energy: EnergyChoice::from_direction(self.decks.direction),
+            track_filters: crate::track_filters::TrackFilters::default(),
+            suggestion_filter: self.decks.filter.clone(),
+            pool: (self.decks.scope, indexes),
+            played: Vec::new(),
+            limit: SUGGESTION_LIMIT,
+        }
+        .rank(library, self.session.favorites());
+        self.decks.suggestions = ranked
+            .rows
             .iter()
-            .filter_map(|index| library.track(*index))
-            .filter(|candidate| candidate.path != playing.path)
-            .filter(|candidate| filter.genre_fits(candidate.genre()))
-            .collect();
-        let options = filter.mix_options();
-        let favorites = self.session.favorites();
-        let is_favorite = |candidate: &&Track| {
-            favorites
-                .transition(&playing.path, &candidate.path)
-                .is_some()
-        };
-        self.decks.suggestions = next_tracks_favoring(
-            playing,
-            candidates.iter().copied(),
-            &options,
-            self.decks.direction,
-            |candidate| is_favorite(&candidate),
-        )
-        .into_iter()
-        .take(SUGGESTION_LIMIT)
-        .filter_map(|mix| {
-            Some(NextTrack {
-                track_index: library.index_of(&mix.track.path)?,
-                relation: mix.relation,
-                tempo_difference_percent: mix.tempo.map(|tempo| tempo.difference_percent),
-                energy_difference: mix.energy_difference,
-                is_favorite: is_favorite(&mix.track),
+            .map(|row| NextTrack {
+                track_index: row.track_index,
+                relation: row.relation,
+                tempo_difference_percent: row.tempo_difference_percent,
+                energy_difference: row.energy_change.map(|change| change as f32),
+                is_favorite: row.is_favorite,
+                score: row.score,
             })
-        })
-        .collect();
+            .collect();
+        self.decks.suggestion_hint = ranked.hint;
     }
 
     /// Draws the decks again while one plays, so their positions move.

@@ -196,6 +196,9 @@ pub(crate) struct EuphoriaApp {
     /// Tracks that mix with the selected one, smoothest first, in its key
     /// shifted by `key_shift`.
     pub(crate) mixes: Vec<MixSuggestion>,
+    /// The filter that hides the most tracks from a short "Mixes well
+    /// with" list, named under it with a way to turn it off.
+    pub(crate) mix_hint: Option<crate::suggestion_hints::FilterHint>,
     /// Where the energy should go with the track to play after the one
     /// playing.
     pub(crate) next_energy: crate::next_rail::EnergyChoice,
@@ -206,6 +209,9 @@ pub(crate) struct EuphoriaApp {
     pub(crate) rail_anchor: Option<usize>,
     /// The tracks to play after the playing one, best first.
     pub(crate) next_rows: Vec<crate::next_rail::NextRow>,
+    /// The filter that hides the most tracks from a short list, named under
+    /// the list with a way to turn it off.
+    pub(crate) next_hint: Option<crate::suggestion_hints::FilterHint>,
     /// The row of the list of tracks to play next open in place.
     pub(crate) next_preview: crate::next_preview::NextPreview,
     pub(crate) inspector_scroll: gpui::ScrollHandle,
@@ -636,10 +642,12 @@ impl EuphoriaApp {
             visible: Vec::new(),
             selected: None,
             mixes: Vec::new(),
+            mix_hint: None,
             next_energy: settings.next_energy,
             stem_settings: settings.stems,
             rail_anchor: None,
             next_rows: Vec::new(),
+            next_hint: None,
             next_preview: crate::next_preview::NextPreview::default(),
             inspector_scroll: gpui::ScrollHandle::new(),
             played_this_session: Vec::new(),
@@ -2648,7 +2656,100 @@ impl EuphoriaApp {
                 )
             })
             .unwrap_or_default();
+        let ranked = self.selected.map(|selected| {
+            crate::suggestion_hints::ListQuery {
+                reference_index: selected,
+                energy: self.next_energy,
+                track_filters: self.track_filters.clone(),
+                suggestion_filter: self.decks.filter.clone(),
+                pool: (self.decks.scope, pool.clone()),
+                played: self.played_this_session.clone(),
+                limit: MIX_LIMIT,
+            }
+            .rank(self.session.library(), self.session.favorites())
+        });
+        self.mix_hint = ranked.and_then(|ranked| ranked.hint);
         self.refresh_next_rows();
+    }
+
+    /// The rows and the hint of one list of tracks to play next over the
+    /// library, ranked now. The hint names the filter that hides the most
+    /// tracks when the list is short, and is worked out here, once per
+    /// ranking, not on every frame.
+    fn ranked_list(
+        &self,
+        reference_index: usize,
+        energy: crate::next_rail::EnergyChoice,
+        played: &[PathBuf],
+        limit: usize,
+    ) -> crate::suggestion_hints::RankedSuggestions {
+        let pool = self.suggestion_indexes();
+        crate::suggestion_hints::ListQuery {
+            reference_index,
+            energy,
+            track_filters: self.track_filters.clone(),
+            suggestion_filter: self.decks.filter.clone(),
+            pool: (self.decks.scope, pool),
+            played: played.to_vec(),
+            limit,
+        }
+        .rank(self.session.library(), self.session.favorites())
+    }
+
+    /// The rows and the hint of the Next after list, ranked now: the hint
+    /// names the filter that hides the most tracks when the list is short,
+    /// and is worked out here, once per ranking, not on every frame.
+    pub(crate) fn next_suggestions(&self) -> crate::suggestion_hints::RankedSuggestions {
+        let Some(playing_index) = self.rail_anchor else {
+            return crate::suggestion_hints::RankedSuggestions {
+                rows: Vec::new(),
+                hint: None,
+            };
+        };
+        self.ranked_list(
+            playing_index,
+            self.next_energy,
+            &self.played_this_session,
+            MIX_LIMIT,
+        )
+    }
+
+    /// Turns off the filter a hint named: the field or chip is cleared, the
+    /// lists are ranked again and the settings are remembered, as the other
+    /// controls do.
+    pub(crate) fn turn_off_filter(
+        &mut self,
+        control: crate::suggestion_hints::FilterControl,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        crate::suggestion_hints::clear_filter(
+            control,
+            &mut self.decks.filter,
+            &mut self.decks.scope,
+            &mut self.track_filters,
+        );
+        if matches!(
+            control,
+            crate::suggestion_hints::FilterControl::Genre
+                | crate::suggestion_hints::FilterControl::TempoRange
+                | crate::suggestion_hints::FilterControl::EnergyRange
+        ) {
+            let filter = self.decks.filter.clone();
+            self.show_suggestion_filter(&filter, window, cx);
+        }
+        if matches!(
+            control,
+            crate::suggestion_hints::FilterControl::FilterBar(_)
+        ) {
+            self.show_track_filters(window, cx);
+        }
+        self.reapply_track_filters(cx);
+        self.refresh_suggestions();
+        self.refresh_mixes();
+        self.refresh_next_rows();
+        self.save_settings(cx);
+        cx.notify();
     }
 
     /// The track playing on the player, or on the deck that is heard more
@@ -2691,27 +2792,15 @@ impl EuphoriaApp {
         self.refresh_next_rows();
     }
 
-    /// Ranks the tracks to play after the playing one again.
+    /// Ranks the tracks to play after the playing one again, and works out
+    /// which filter hides the most of a short list.
     pub(crate) fn refresh_next_rows(&mut self) {
         if self.planner.is_open {
             self.refresh_plan_candidates();
         }
-        let Some(playing_index) = self.rail_anchor else {
-            self.next_rows.clear();
-            return;
-        };
-        let pool = self.suggestion_indexes();
-        self.next_rows = crate::next_rail::next_after(&crate::next_rail::NextQuery {
-            library: self.session.library(),
-            favorites: self.session.favorites(),
-            playing_index,
-            energy: self.next_energy,
-            track_filters: &self.track_filters,
-            suggestion_filter: &self.decks.filter,
-            pool: &pool,
-            played: &self.played_this_session,
-            limit: MIX_LIMIT,
-        });
+        let ranked = self.next_suggestions();
+        self.next_rows = ranked.rows;
+        self.next_hint = ranked.hint;
         let listed: Vec<usize> = self.next_rows.iter().map(|row| row.track_index).collect();
         self.next_preview.keep_only(&listed);
     }

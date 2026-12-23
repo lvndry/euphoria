@@ -300,7 +300,8 @@ pub(crate) fn render(app: &EuphoriaApp, cx: &mut Context<'_, EuphoriaApp>) -> im
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .child(content),
+                .child(content)
+                .test_support(),
         )
         .child(panel_edge::decks_top(app, cx))
         .test_support()
@@ -1124,6 +1125,31 @@ pub(crate) fn scope_buttons(
     .collect()
 }
 
+/// The fit of a suggestion as a small number at the end of the row, with
+/// the parts of the cost in a tooltip in plain words.
+fn fit_cell(suggestion: &crate::decks::NextTrack, palette: &Palette) -> impl IntoElement {
+    let tooltip = crate::next_rail::fit_tooltip(
+        &suggestion.score,
+        Some(suggestion.relation),
+        suggestion.tempo_difference_percent,
+        suggestion
+            .energy_difference
+            .map(|change| change.round() as i32),
+        suggestion.is_favorite,
+    );
+    div()
+        .id(("suggestion-fit", suggestion.track_index))
+        .w(px(28.0))
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .text_size(SMALL_TEXT_SIZE)
+        .font_features(crate::views::tabular_digits())
+        .text_color(palette.text_secondary)
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .child(suggestion.score.fit().to_string())
+        .test_support()
+}
+
 fn suggestion_rows(
     app: &EuphoriaApp,
     heading: Div,
@@ -1135,123 +1161,135 @@ fn suggestion_rows(
     let library = app.session.library();
 
     let hover_background = palette.raised;
-    let rows = decks.suggestions.iter().filter_map(|suggestion| {
-        let track = library.track(suggestion.track_index)?;
-        let track_index = suggestion.track_index;
-        let stage = suggestion_stage_label(library, track_index);
-        let tempo = suggestion
-            .tempo_difference_percent
-            .map(format::signed_percent)
-            .unwrap_or_default();
-        let energy =
-            track
-                .energy()
-                .zip(suggestion.energy_difference)
-                .map(|(energy, difference)| {
-                    crate::next_rail::energy_pill(energy, difference.round() as i32, "deck A")
-                });
-        Some(
-            div()
-                .id(("suggestion", track_index))
-                .flex()
-                .items_center()
-                .gap(GAP_MEDIUM)
-                .h(px(26.0))
-                .px(px(6.0))
-                .rounded(RADIUS_SMALL)
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover_background))
-                .child(
-                    div()
-                        .id(("suggestion-favorite", track_index))
-                        .w(px(14.0))
-                        .flex_shrink_0()
-                        .when(suggestion.is_favorite, |mark| {
-                            mark.child(favorites::star_icon(true, &palette)).tooltip(
-                                |window, cx| {
-                                    Tooltip::new("A transition you marked as a favorite")
-                                        .build(window, cx)
-                                },
-                            )
-                        }),
-                )
-                .child(
-                    div().w(px(38.0)).flex_shrink_0().children(
-                        track
-                            .key()
-                            .map(|key| key_chip(&key, &app.theme, app.tag_settings.key_notation)),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(track.title().to_string()),
-                )
-                .child(
-                    div()
-                        .w(px(56.0))
-                        .flex_shrink_0()
-                        .text_color(palette.text_secondary)
-                        .child(tempo),
-                )
-                .child(
-                    div()
-                        .id(("suggestion-energy", track_index))
-                        .w(px(88.0))
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_size(SMALL_TEXT_SIZE)
-                        .font_features(crate::views::tabular_digits())
-                        .text_color(palette.text_secondary)
-                        .when_some(energy, |cell, energy| {
-                            let hint = energy_hint(&energy.hint.unwrap_or_default());
-                            cell.child(energy.text).tooltip(move |window, cx| {
-                                Tooltip::new(hint.clone()).build(window, cx)
-                            })
-                        }),
-                )
-                .child(match stage {
-                    Some(label) => div()
-                        .id(("suggestion-stage", track_index))
-                        .w(px(64.0))
-                        .flex_shrink_0()
-                        .text_size(SMALL_TEXT_SIZE)
-                        .text_color(palette.text_secondary)
-                        .child(label)
-                        .tooltip(|window, cx| Tooltip::new(STAGE_MEANING).build(window, cx))
-                        .test_support()
-                        .into_any_element(),
-                    None => div().w(px(64.0)).flex_shrink_0().into_any_element(),
-                })
-                .child(
-                    div()
-                        .w(px(96.0))
-                        .flex_shrink_0()
-                        .text_size(SMALL_TEXT_SIZE)
-                        .text_color(palette.text_tertiary)
-                        .child(relation_name(suggestion.relation)),
-                )
-                .child(
-                    div()
-                        .id(("suggestion-verdict", track_index))
-                        .w(px(96.0))
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_size(SMALL_TEXT_SIZE)
-                        .text_color(palette.text_secondary)
-                        .child(app.suggestion_clash_label(track_index))
-                        .tooltip(|window, cx| {
-                            Tooltip::new("How the best window into this track sounds")
-                                .build(window, cx)
-                        })
-                        .test_support(),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.load_suggestion(track_index, cx)))
-                .test_support(),
-        )
+    let hint = decks.suggestion_hint.as_ref().map(|hint| {
+        crate::views::next_rail::filter_hint_line(hint, "deck-hint", &palette, cx)
+            .into_any_element()
     });
+    let rows: Vec<AnyElement> = decks
+        .suggestions
+        .iter()
+        .filter_map(|suggestion| {
+            let track = library.track(suggestion.track_index)?;
+            let track_index = suggestion.track_index;
+            let stage = suggestion_stage_label(library, track_index);
+            let tempo = suggestion
+                .tempo_difference_percent
+                .map(format::signed_percent)
+                .unwrap_or_default();
+            let energy =
+                track
+                    .energy()
+                    .zip(suggestion.energy_difference)
+                    .map(|(energy, difference)| {
+                        crate::next_rail::energy_pill(energy, difference.round() as i32, "deck A")
+                    });
+            Some(
+                div()
+                    .id(("suggestion", track_index))
+                    .flex()
+                    .items_center()
+                    .gap(GAP_MEDIUM)
+                    .h(px(26.0))
+                    .px(px(6.0))
+                    .rounded(RADIUS_SMALL)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover_background))
+                    .child(
+                        div()
+                            .id(("suggestion-favorite", track_index))
+                            .w(px(14.0))
+                            .flex_shrink_0()
+                            .when(suggestion.is_favorite, |mark| {
+                                mark.child(favorites::star_icon(true, &palette)).tooltip(
+                                    |window, cx| {
+                                        Tooltip::new("A transition you marked as a favorite")
+                                            .build(window, cx)
+                                    },
+                                )
+                            }),
+                    )
+                    .child(
+                        div().w(px(38.0)).flex_shrink_0().children(
+                            track.key().map(|key| {
+                                key_chip(&key, &app.theme, app.tag_settings.key_notation)
+                            }),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(track.title().to_string()),
+                    )
+                    .child(
+                        div()
+                            .w(px(56.0))
+                            .flex_shrink_0()
+                            .text_color(palette.text_secondary)
+                            .child(tempo),
+                    )
+                    .child(
+                        div()
+                            .id(("suggestion-energy", track_index))
+                            .w(px(88.0))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .text_size(SMALL_TEXT_SIZE)
+                            .font_features(crate::views::tabular_digits())
+                            .text_color(palette.text_secondary)
+                            .when_some(energy, |cell, energy| {
+                                let hint = energy_hint(&energy.hint.unwrap_or_default());
+                                cell.child(energy.text).tooltip(move |window, cx| {
+                                    Tooltip::new(hint.clone()).build(window, cx)
+                                })
+                            }),
+                    )
+                    .child(match stage {
+                        Some(label) => div()
+                            .id(("suggestion-stage", track_index))
+                            .w(px(64.0))
+                            .flex_shrink_0()
+                            .text_size(SMALL_TEXT_SIZE)
+                            .text_color(palette.text_secondary)
+                            .child(label)
+                            .tooltip(|window, cx| Tooltip::new(STAGE_MEANING).build(window, cx))
+                            .test_support()
+                            .into_any_element(),
+                        None => div().w(px(64.0)).flex_shrink_0().into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .w(px(96.0))
+                            .flex_shrink_0()
+                            .text_size(SMALL_TEXT_SIZE)
+                            .text_color(palette.text_tertiary)
+                            .child(relation_name(suggestion.relation)),
+                    )
+                    .child(
+                        div()
+                            .id(("suggestion-verdict", track_index))
+                            .w(px(96.0))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .text_size(SMALL_TEXT_SIZE)
+                            .text_color(palette.text_secondary)
+                            .child(app.suggestion_clash_label(track_index))
+                            .tooltip(|window, cx| {
+                                Tooltip::new("How the best window into this track sounds")
+                                    .build(window, cx)
+                            })
+                            .test_support(),
+                    )
+                    .child(fit_cell(suggestion, &palette))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.load_suggestion(track_index, cx)),
+                    )
+                    .test_support()
+                    .into_any_element(),
+            )
+        })
+        .collect();
     let empty = if decks.view(DeckId::A).track_index.is_none() {
         Some("Load a track on deck A to see what mixes after it.")
     } else if decks.suggestions.is_empty() {
@@ -1293,6 +1331,7 @@ fn suggestion_rows(
                     .text_size(SMALL_TEXT_SIZE)
                     .child(text)
             }))
+            .children(hint)
             .test_support(),
     )
 }

@@ -69,6 +69,13 @@ impl EuphoriaApp {
         cx.notify();
     }
 
+    /// As [`set_track_filters`], from outside this module: the filters are
+    /// already set on the app.
+    pub(crate) fn reapply_track_filters(&mut self, cx: &mut Context<'_, Self>) {
+        let filters = self.track_filters.clone();
+        self.set_track_filters(filters, cx);
+    }
+
     fn set_track_filters(
         &mut self,
         filters: crate::track_filters::TrackFilters,

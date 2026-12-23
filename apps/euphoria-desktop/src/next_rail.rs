@@ -9,12 +9,15 @@
 use std::path::PathBuf;
 
 use euphoria_core::harmony::{
-    EnergyDirection, MixTrack, Relation, energy_move, energy_move_hint, next_tracks_favoring,
+    EnergyDirection, MatchScore, MixTrack, Relation, energy_move, energy_move_hint,
+    next_tracks_scored,
 };
-use serde::{Deserialize, Serialize};
 
 use crate::decks::SuggestionFilter;
+use serde::{Deserialize, Serialize};
+
 use crate::favorites::Favorites;
+use crate::format;
 use crate::library::{Library, Track};
 use crate::track_filters::TrackFilters;
 
@@ -62,6 +65,16 @@ impl EnergyChoice {
             EnergyChoice::Drop => EnergyDirection::Down,
         }
     }
+
+    /// The energy choice of a direction chosen elsewhere, as the decks
+    /// hold.
+    pub(crate) fn from_direction(direction: EnergyDirection) -> EnergyChoice {
+        match direction {
+            EnergyDirection::Up => EnergyChoice::Lift,
+            EnergyDirection::Same => EnergyChoice::Keep,
+            EnergyDirection::Down => EnergyChoice::Drop,
+        }
+    }
 }
 
 /// A track to play after the one playing.
@@ -77,6 +90,8 @@ pub(crate) struct NextRow {
     /// Its energy minus the playing track's, in whole points.
     pub(crate) energy_change: Option<i32>,
     pub(crate) is_favorite: bool,
+    /// How the ranking scored it: the fit and, in a tooltip, every part.
+    pub(crate) score: MatchScore,
 }
 
 /// A small label of a row, with what it means in words when it needs them.
@@ -100,6 +115,72 @@ impl NextRow {
         }
         pills
     }
+
+    /// The tooltip of the row's fit: the fit itself, then one line per part
+    /// of the cost, then how to read the number.
+    pub(crate) fn fit_tooltip(&self) -> String {
+        fit_tooltip(
+            &self.score,
+            Some(self.relation),
+            self.tempo_difference_percent,
+            self.energy_change,
+            self.is_favorite,
+        )
+    }
+}
+
+/// The tooltip of a fit number: the fit, then one line per part of the
+/// cost, in plain words, then how to read the number.
+pub(crate) fn fit_tooltip(
+    score: &MatchScore,
+    relation: Option<Relation>,
+    tempo_difference_percent: Option<f32>,
+    energy_change: Option<i32>,
+    is_favorite: bool,
+) -> String {
+    let tempo = match tempo_difference_percent {
+        Some(percent) => {
+            let direction = if percent >= 0.0 { "faster" } else { "slower" };
+            format!(
+                "{} {} ({:.1})",
+                format::signed_percent(percent),
+                direction,
+                score.tempo
+            )
+        }
+        None => "unknown (0)".to_string(),
+    };
+    let energy = match energy_change {
+        Some(change) if change != 0 => {
+            let points = change.abs();
+            let direction = if change > 0 { "higher" } else { "lower" };
+            format!(
+                "{} point{} {} ({:.1})",
+                points,
+                if points == 1 { "" } else { "s" },
+                direction,
+                score.energy
+            )
+        }
+        Some(_) => format!("the same ({:.1})", score.energy),
+        None => format!("unknown ({:.1})", score.energy),
+    };
+    let key = match relation {
+        Some(relation) => format!("{} ({:.1})", relation.label(), score.relation),
+        None => format!("your mix ({:.1})", score.relation),
+    };
+    let favorite = if is_favorite {
+        format!(
+            "Favorite transition ({})",
+            format!("{:.0}", score.favorite).replace('-', "\u{2212}")
+        )
+    } else {
+        "Favorite transition (0)".to_string()
+    };
+    format!(
+        "Fit {}\nKey: {key}\nTempo: {tempo}\nEnergy: {energy}\n{favorite}\nLower cost ranks first.",
+        score.fit()
+    )
 }
 
 /// The words for how a key relates to the playing one.
@@ -183,7 +264,8 @@ pub(crate) fn rank_after<Reference: MixTrack + ?Sized>(
     let candidates: Vec<&Track> = query
         .pool
         .iter()
-        .filter_map(|index| query.library.track(*index))
+        .copied()
+        .filter_map(|index| query.library.track(index))
         .filter(|candidate| {
             Some(&candidate.path) != playing_path
                 && !query.played.contains(&candidate.path)
@@ -191,7 +273,7 @@ pub(crate) fn rank_after<Reference: MixTrack + ?Sized>(
                 && query.suggestion_filter.genre_fits(candidate.genre())
         })
         .collect();
-    next_tracks_favoring(
+    next_tracks_scored(
         reference,
         candidates.iter().copied(),
         &query.suggestion_filter.mix_options(),
@@ -200,7 +282,7 @@ pub(crate) fn rank_after<Reference: MixTrack + ?Sized>(
     )
     .into_iter()
     .take(query.limit)
-    .filter_map(|mix| {
+    .filter_map(|(mix, match_score)| {
         Some(NextRow {
             track_index: query.library.index_of(&mix.track.path)?,
             relation: mix.relation,
@@ -208,6 +290,7 @@ pub(crate) fn rank_after<Reference: MixTrack + ?Sized>(
             energy: mix.track.energy(),
             energy_change: mix.energy_difference.map(|change| change.round() as i32),
             is_favorite: is_favorite(mix.track),
+            score: match_score,
         })
     })
     .collect()
@@ -358,6 +441,13 @@ mod tests {
             energy: Some(8),
             energy_change: Some(2),
             is_favorite: false,
+            score: MatchScore {
+                relation: 2.0,
+                tempo: 0.0,
+                energy: 0.0,
+                favorite: 0.0,
+                total: 2.0,
+            },
         };
         let texts = |row: &NextRow| -> Vec<String> {
             row.pills("A").into_iter().map(|pill| pill.text).collect()

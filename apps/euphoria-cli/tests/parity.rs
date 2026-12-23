@@ -513,3 +513,37 @@ fn plan_puts_the_tempo_label_next_to_the_percent() {
         .expect("a tempo line");
     assert!(tempo_line.ends_with(&format!("{label})")), "{tempo_line}");
 }
+
+#[test]
+fn next_explains_the_fit_and_scores_every_row() {
+    let euphoria = Euphoria::new();
+    let (_folder, pool) = mixing_pool(&euphoria);
+
+    let keep = next_json(&euphoria, &pool, &[]);
+    let rows = keep["next"].as_array().expect("an array");
+    let same_keep = &rows[0];
+    let score = &same_keep["score"];
+    assert_eq!(
+        score["fit"], 96,
+        "same key and energy, the 0.8 percent tempo gap costs 4"
+    );
+    assert_eq!(score["relation"], 0.0);
+    assert_eq!(score["favorite"], 0.0);
+    let parts: f32 = score["relation"].as_f64().unwrap() as f32
+        + score["tempo"].as_f64().unwrap() as f32
+        + score["energy"].as_f64().unwrap() as f32
+        + score["favorite"].as_f64().unwrap() as f32;
+    assert!(
+        (parts - score["total"].as_f64().unwrap() as f32).abs() < 0.1,
+        "the parts add up to the total: {score}"
+    );
+
+    let playing = pool.join("playing.wav");
+    let output = euphoria.run(&["next", text(&playing), "--explain"]);
+    assert!(output.status.success(), "{}", standard_error(&output));
+    let table = String::from_utf8_lossy(&output.stdout);
+    assert!(table.contains("Fit"), "{table}");
+    assert!(table.contains("key: Same key"), "{table}");
+    assert!(table.contains("tempo:"), "{table}");
+    assert!(table.contains("energy:"), "{table}");
+}

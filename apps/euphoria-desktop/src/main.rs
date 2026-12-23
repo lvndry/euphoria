@@ -38,6 +38,8 @@ mod decks_open_ui_tests;
 mod demo;
 mod display_settings;
 mod dock_icon;
+#[cfg(test)]
+mod explained_suggestions_ui_tests;
 mod favorite_flow;
 mod favorites;
 #[cfg(test)]
@@ -178,6 +180,7 @@ mod stem_settings_ui_tests;
 mod stems;
 #[cfg(test)]
 mod suggestion_filter_ui_tests;
+mod suggestion_hints;
 mod surface_motion;
 #[cfg(test)]
 mod tag_clarity_ui_tests;

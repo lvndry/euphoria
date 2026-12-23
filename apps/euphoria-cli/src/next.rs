@@ -11,7 +11,9 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 use clap::Args;
 use euphoria_core::harmony::words::{TempoMove, Tone, movement_label};
-use euphoria_core::harmony::{EnergyDirection, MixOptions, TempoScaling, next_tracks_favoring};
+use euphoria_core::harmony::{
+    EnergyDirection, MatchScore, MixOptions, TempoScaling, next_tracks_scored,
+};
 use euphoria_core::{CachedBatch, read_track_name};
 use serde::Serialize;
 
@@ -47,6 +49,10 @@ pub struct NextArguments {
     /// Print JSON instead of a table.
     #[arg(long)]
     json: bool,
+    /// Show the fit of each track and, under each row, the parts of the
+    /// cost the ranking weighs.
+    #[arg(long)]
+    explain: bool,
     /// How keys are shown in the table.
     #[arg(long, value_enum, default_value_t, value_name = "NOTATION")]
     key_notation: KeyNotationChoice,
@@ -84,6 +90,8 @@ pub struct NextPick<'pool> {
     pub tempo_percent: Option<f32>,
     pub scaling: Option<TempoScaling>,
     pub energy_change: Option<i32>,
+    /// How the ranking scored the transition: the fit and every part.
+    pub score: MatchScore,
 }
 
 /// The best tracks to play after `playing` from `candidates`, best first,
@@ -106,17 +114,18 @@ pub fn rank<'pool>(
         allow_half_and_double_tempo: filters.half_or_double,
         ..MixOptions::default()
     };
-    next_tracks_favoring(playing, kept.iter().copied(), &options, direction, |_| {
+    next_tracks_scored(playing, kept.iter().copied(), &options, direction, |_| {
         false
     })
     .into_iter()
     .take(limit)
-    .map(|mix| NextPick {
+    .map(|(mix, score)| NextPick {
         track: mix.track,
         relation: mix.relation,
         tempo_percent: mix.tempo.map(|fit| fit.difference_percent),
         scaling: mix.tempo.map(|fit| fit.scaling),
         energy_change: mix.energy_difference.map(|change| change.round() as i32),
+        score,
     })
     .collect()
 }
@@ -219,7 +228,10 @@ pub fn run(arguments: &NextArguments) -> Result<ExitCode> {
             &playing,
             &picks,
             direction,
-            arguments.key_notation,
+            &TableStyle {
+                notation: arguments.key_notation,
+                explain: arguments.explain,
+            },
             width,
         )?;
     }
@@ -338,6 +350,14 @@ fn write_header(
 }
 
 const HEADINGS: [&str; 6] = ["#", "Key", "BPM", "Tempo", "Move", "Energy"];
+const FIT_HEADING: &str = "Fit";
+
+/// How the table is written: how keys are shown and whether the fit is
+/// explained under each row.
+pub struct TableStyle {
+    pub notation: KeyNotationChoice,
+    pub explain: bool,
+}
 
 pub fn write_table(
     writer: &mut impl Write,
@@ -345,20 +365,22 @@ pub fn write_table(
     playing: &PoolTrack,
     picks: &[NextPick<'_>],
     direction: EnergyDirection,
-    notation: KeyNotationChoice,
+    style: &TableStyle,
     width: usize,
 ) -> io::Result<()> {
-    write_header(writer, theme, playing, direction, notation)?;
+    write_header(writer, theme, playing, direction, style.notation)?;
     if picks.is_empty() {
         return Ok(());
     }
+    let explanations: Vec<Vec<String>> = picks.iter().map(explain_lines).collect();
     struct Cells {
         values: [(String, usize); 6],
+        fit: Option<(String, usize)>,
         name: String,
     }
     let styled_key = |pick: &NextPick<'_>| match pick.track.analysis.key {
         Some(key) => {
-            let text = notation.short(key);
+            let text = style.notation.short(key);
             (theme.key(key, &text), width_of(&text))
         }
         None => (theme.dim("-"), 1),
@@ -392,6 +414,7 @@ pub fn write_table(
                 (None, Some(energy)) => plain(energy.to_string()),
                 _ => (theme.dim("-"), 1),
             };
+            let fit = style.explain.then(|| plain(pick.score.fit().to_string()));
             Cells {
                 values: [
                     plain((index + 1).to_string()),
@@ -404,11 +427,22 @@ pub fn write_table(
                     plain(movement_label(Some(pick.relation)).to_string()),
                     energy,
                 ],
+                fit,
                 name: crate::terminal::Printable(pick.track.display_name()).to_string(),
             }
         })
         .collect();
     let right = [true, true, true, false, false, false];
+    let fit_width = if style.explain {
+        rows.iter()
+            .filter_map(|row| row.fit.as_ref())
+            .map(|(_, text_width)| *text_width)
+            .chain(std::iter::once(FIT_HEADING.len()))
+            .max()
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let widths: Vec<usize> = (0..HEADINGS.len())
         .map(|column| {
             rows.iter()
@@ -419,7 +453,8 @@ pub fn write_table(
         })
         .collect();
     let gap = "  ";
-    let fixed: usize = widths.iter().map(|width| width + gap.len()).sum();
+    let fixed: usize = widths.iter().map(|width| width + gap.len()).sum::<usize>()
+        + usize::from(style.explain) * (fit_width + gap.len());
     let name_width = width.saturating_sub(fixed).max(12);
     let pad = |styled: &str, text_width: usize, column: usize| {
         let padding = " ".repeat(widths[column].saturating_sub(text_width));
@@ -434,18 +469,69 @@ pub fn write_table(
         heading.push_str(&pad(title, title.len(), column));
         heading.push_str(gap);
     }
+    if style.explain {
+        let padding = " ".repeat(fit_width.saturating_sub(FIT_HEADING.len()));
+        heading.push_str(&format!("{FIT_HEADING}{padding}{gap}"));
+    }
     heading.push_str("Track");
     writeln!(writer, "{}", theme.dim(heading))?;
-    for row in &rows {
+    for (index, row) in rows.iter().enumerate() {
         let mut line = String::new();
         for (column, (styled, text_width)) in row.values.iter().enumerate() {
             line.push_str(&pad(styled, *text_width, column));
             line.push_str(gap);
         }
+        if let Some((styled, text_width)) = &row.fit {
+            let padding = " ".repeat(fit_width.saturating_sub(*text_width));
+            line.push_str(&format!("{padding}{styled}{gap}"));
+        }
         line.push_str(&shorten_middle(&row.name, name_width));
         writeln!(writer, "{}", line.trim_end())?;
+        if style.explain {
+            for explanation in &explanations[index] {
+                writeln!(writer, "    {}", theme.dim(explanation))?;
+            }
+        }
     }
     Ok(())
+}
+
+/// The parts of the cost of one pick, one line each, as the tooltip of
+/// the desktop app's fit number words them.
+fn explain_lines(pick: &NextPick<'_>) -> Vec<String> {
+    let tempo = match pick.tempo_percent {
+        Some(percent) => {
+            let direction = if percent >= 0.0 { "faster" } else { "slower" };
+            format!(
+                "{} {} ({:.1})",
+                percent_text(percent),
+                direction,
+                pick.score.tempo
+            )
+        }
+        None => "unknown (0.0)".to_string(),
+    };
+    let energy = match pick.energy_change {
+        Some(change) if change != 0 => format!(
+            "{} point{} {} ({:.1})",
+            change.abs(),
+            if change.abs() == 1 { "" } else { "s" },
+            if change > 0 { "higher" } else { "lower" },
+            pick.score.energy
+        ),
+        Some(_) => format!("the same ({:.1})", pick.score.energy),
+        None => format!("unknown ({:.1})", pick.score.energy),
+    };
+    vec![
+        format!(
+            "Fit {} \u{2014} key: {} ({:.1})",
+            pick.score.fit(),
+            pick.relation.label(),
+            pick.score.relation
+        ),
+        format!("tempo: {tempo}"),
+        format!("energy: {energy}"),
+    ]
 }
 
 #[derive(Serialize)]
@@ -478,6 +564,30 @@ struct JsonPick<'pool> {
     tempo_move: Option<&'static str>,
     tempo_scaling: Option<&'static str>,
     energy_change: Option<i32>,
+    score: JsonScore,
+}
+
+/// How the ranking scored the transition: the parts of the cost, each
+/// already weighted, their sum, and the fit from 0 to 100.
+#[derive(Serialize)]
+struct JsonScore {
+    relation: f32,
+    tempo: f32,
+    energy: f32,
+    favorite: f32,
+    total: f32,
+    fit: u8,
+}
+
+fn json_score(score: &MatchScore) -> JsonScore {
+    JsonScore {
+        relation: round_to_tenths(score.relation),
+        tempo: round_to_tenths(score.tempo),
+        energy: round_to_tenths(score.energy),
+        favorite: round_to_tenths(score.favorite),
+        total: round_to_tenths(score.total),
+        fit: score.fit(),
+    }
 }
 
 fn json_track(track: &PoolTrack) -> JsonTrack<'_> {
@@ -528,6 +638,7 @@ pub fn write_json(
                     .map(|percent| TempoMove::of(percent).code()),
                 tempo_scaling: pick.scaling.map(scaling_name),
                 energy_change: pick.energy_change,
+                score: json_score(&pick.score),
             })
             .collect(),
     };
