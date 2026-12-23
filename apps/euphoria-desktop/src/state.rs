@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use euphoria_core::{
     CachedAnalyzer, EntryCheck, EuphoriaError, LockedTransition, PlaylistStore, StoredFavorites,
@@ -37,6 +38,9 @@ pub(crate) struct Scan {
     pub(crate) edited_cues: HashMap<PathBuf, Vec<euphoria_core::Cue>>,
     /// The loops the user saved for those files.
     pub(crate) saved_loops: HashMap<PathBuf, Vec<euphoria_core::SavedLoop>>,
+    /// When each audio file arrived: its creation time, read from the file,
+    /// falling back to its modification time.
+    pub(crate) added: HashMap<PathBuf, SystemTime>,
     /// One message for each path that could not be read.
     pub(crate) problems: Vec<String>,
     /// The paths that are no longer there, such as a folder on a drive that
@@ -83,6 +87,14 @@ pub(crate) fn scan_counting(
                 ));
             }
             Err(error) => scan.problems.push(error.chain()),
+        }
+    }
+    for file in &scan.files {
+        if let Ok(times) = std::fs::metadata(file) {
+            let created = times
+                .created()
+                .unwrap_or_else(|_| times.modified().unwrap_or(SystemTime::UNIX_EPOCH));
+            scan.added.insert(file.clone(), created);
         }
     }
     if let Some(cache) = cache {
@@ -637,7 +649,9 @@ impl Session {
             .filter(|file| self.library.revive(file))
             .cloned()
             .collect();
+        let added_times = std::mem::take(&mut scan.added);
         let mut new_files = self.library.add_files(scan.files);
+        self.library.set_added_times(&added_times);
         new_files.extend(revived);
         for file in new_files {
             match scan.cached.remove(&file) {

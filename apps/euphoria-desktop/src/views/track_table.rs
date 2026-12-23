@@ -182,6 +182,8 @@ fn nothing_to_show(app: &EuphoriaApp) -> &'static str {
          analyzed"
     } else if app.filter == LibraryFilter::Missing {
         "No missing files: every track is where it was"
+    } else if app.filter == LibraryFilter::RecentlyAdded {
+        "Nothing added in the last 30 days"
     } else if app.track_filters.is_active() {
         "No tracks match the filters"
     } else {
@@ -208,6 +210,10 @@ fn heading(app: &EuphoriaApp, palette: &Palette, cx: &mut Context<'_, EuphoriaAp
         (LibraryFilter::NeedsReview, Some(folder)) => format!("Needs review in {folder}").into(),
         (LibraryFilter::Missing, None) => "Missing files".into(),
         (LibraryFilter::Missing, Some(folder)) => format!("Missing files in {folder}").into(),
+        (LibraryFilter::RecentlyAdded, None) => "Recently added".into(),
+        (LibraryFilter::RecentlyAdded, Some(folder)) => {
+            format!("Recently added in {folder}").into()
+        }
     };
     let is_filtered = app.track_filters.is_active();
     let of_all = |shown: usize, all: usize| {
@@ -347,6 +353,12 @@ fn header(app: &EuphoriaApp, palette: &Palette, cx: &mut Context<'_, EuphoriaApp
                         .hover(move |style| style.text_color(hover_colour))
                         .on_click(cx.listener(move |this, _, _, cx| this.sort_by(sort_column, cx)))
                 })
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.open_column_picker(event.position, cx);
+                    }),
+                )
                 .when(
                     column == ColumnId::Number
                         && app.playlist.is_some()
@@ -765,6 +777,34 @@ fn cell_contents(
             .child(track.format.clone())
             .into_any_element(),
         ColumnId::Folder => folder_cell(app, track_index, &palette),
+        ColumnId::Genre => optional_text(track, track.genre().map(str::to_string), &palette)
+            .text_color(palette.text_secondary)
+            .into_any_element(),
+        ColumnId::Album => optional_text(track, track.album.clone(), &palette)
+            .text_color(palette.text_secondary)
+            .into_any_element(),
+        ColumnId::Label => optional_text(track, track.label.clone(), &palette)
+            .text_color(palette.text_secondary)
+            .into_any_element(),
+        ColumnId::Year => div()
+            .text_color(palette.text_secondary)
+            .children(track.year.map(|year| year.to_string()))
+            .into_any_element(),
+        ColumnId::Comment => optional_text(track, track.comment.clone(), &palette)
+            .text_color(palette.text_secondary)
+            .into_any_element(),
+        ColumnId::Bitrate => div()
+            .text_color(palette.text_secondary)
+            .children(
+                track
+                    .quality()
+                    .and_then(|report| format::bitrate(report.bitrate_kbps, report.lossless)),
+            )
+            .into_any_element(),
+        ColumnId::Added => div()
+            .text_color(palette.text_secondary)
+            .children(track.added.map(format::short_date))
+            .into_any_element(),
     }
 }
 

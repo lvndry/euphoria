@@ -912,6 +912,7 @@ pub(crate) fn load_library_from_cache() -> Library {
     for folder in std::mem::take(&mut scan.folders) {
         library.add_folder(folder);
     }
+    let added_times = std::mem::take(&mut scan.added);
     let files = std::mem::take(&mut scan.files);
     for file in library.add_files(files) {
         if let Some(analysis) = scan.cached.remove(&file) {
@@ -921,6 +922,7 @@ pub(crate) fn load_library_from_cache() -> Library {
             }
         }
     }
+    library.set_added_times(&added_times);
     library
 }
 

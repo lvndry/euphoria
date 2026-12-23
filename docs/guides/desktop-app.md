@@ -64,6 +64,13 @@ The Euphoria mark at the top left of the toolbar is also the activity indicator.
 | Time | The length |
 | Format | The file type |
 | Folder | Where the file is, from the folder on show |
+| Genre | The genre in the file's tags |
+| Album | The album in the file's tags |
+| Label | The label in the file's tags |
+| Year | The year in the file's date tags |
+| Comment | The comment in the file's tags |
+| Bitrate | The bit rate the quality analysis measured, in kbps. "Lossless" for a file whose codec keeps every bit. Empty until the track is analyzed. |
+| Added | When the track arrived: the file's creation time, or its modification time where the platform has none |
 
 The Folder column shows the path from the folder chosen in the sidebar to the file's own folder. With `DJ tracks` chosen, a file in `DJ tracks/afro_house/warmup` shows `afro_house/warmup`; with `afro_house` chosen, it shows `warmup`; a file directly in the chosen folder shows a dash. Under **All tracks** the path starts inside the folder you added, with that folder's name in front when you added more than one. The column grows to fit the longest path on show, as long as the title keeps room; a path still too long keeps its last folder names in view, and pointing at it shows the whole path. Sorting by Folder groups the files folder by folder, in the order of the sidebar.
 
@@ -120,7 +127,7 @@ Not tested: a real run over a large library on this build. The 2,000-track test 
 
 The inspector shows a **Stage** line under the key, tempo and energy, such as `Stage: Peak`: where the track tends to sit in a set, from its tempo and loudness compared with the rest of your library. It is not the same as Energy; [set stage](../concepts/set-stage.md) explains the difference, how it is computed and how well it matches a DJ's own warm-up, build and peak folders. A track with no tempo has no stage, and no track has one until the library holds 10 tracks with a tempo. Stages are recomputed as the library changes.
 
-To see the stage in the table, turn on **Stage column** in the settings, under *Showing keys and tempos*. It is off by default, sits after Energy, is left out first when the window is narrow, and cannot be sorted by yet; the filter bar's Stage chips narrow the list instead.
+To see the stage in the table, turn on **Stage column** in the settings, under *Showing keys and tempos*, or tick Stage in the column picker. It is hidden by default, sits after Energy, is left out early when the window is narrow, and cannot be sorted by yet; the filter bar's Stage chips narrow the list instead.
 
 ### Notes
 
@@ -132,11 +139,19 @@ A track analyzed before Euphoria measured notes shows one line instead: *Right-c
 
 Drag the line between two column headers to make the column on its left wider or narrower; the pointer turns into a resize arrow over it. Double click the line to fit the column to its longest text among the tracks on show. Each column has a narrowest width, so a key, a tempo and an energy bar always stay readable. **View > Reset Column Widths** returns every column to its usual width.
 
-Until you resize them, Title and Artist share the room the other columns leave, and Folder is as wide as its longest path. In a narrow window, or when the widths you chose do not fit, the table leaves columns out rather than squeezing the title: first Cues, Format and Quality, which the inspector also shows, so that folder paths keep their room; then Folder, Artist, Time, Musical key and the row number. In a 1440 pixel wide window with both the sidebar and the inspector open, Cues and Quality are left out; fold the sidebar or close the inspector to bring it back. The title, key, tempo and energy always stay.
+Until you resize them, Title and Artist share the room the other columns leave, and Folder is as wide as its longest path. In a narrow window, or when the widths you chose do not fit, the table leaves columns out rather than squeezing the title: first Cues, Format and Quality, which the inspector also shows, so that folder paths keep their room; then the columns you turned on, then Folder, Artist, Time, Musical key and the row number. In a 1440 pixel wide window with both the sidebar and the inspector open, Cues and Quality are left out; fold the sidebar or close the inspector to bring it back. The title, key, tempo and energy always stay.
 
-Click a column header to sort by it, and click again to reverse the order. Sorting by key follows the Camelot wheel: by number, then the minor key (A) before the major key (B). Sorting by Cues puts the tracks with the fewest cues first, and the most when reversed. Sorting by Quality puts the files most worth checking first: likely re-encoded, then weak, acceptable, good, limited bandwidth and lossless. Tracks with no value in the sorted column come last.
+### Show or hide columns
 
-Type in the search field, or press Command F first, to filter as you type. Each word must match part of the file name, the title or the artist, the whole key code (`8a`), or the start of the tempo (`124`).
+Musical key, Cues, Quality, Format and Folder are shown by default; Genre, Album, Label, Year, Comment, Bitrate, Added and Stage are hidden until you ask for them. To choose, right-click any column header, choose **View > Columns**, or run **Show or hide columns** from the ⌘K command palette. A menu lists every optional column with a check mark beside the ones shown; choosing one shows or hides it. The Stage switch in the settings is the same choice for the Stage column. Your choices are remembered between launches in `settings.json`; a settings file from an older version opens with the Stage column shown when it was turned on.
+
+### Sorting
+
+Click a column header to sort by it, and click again to reverse the order. Sorting by key follows the Camelot wheel: by number, then the minor key (A) before the major key (B). Sorting by Cues puts the tracks with the fewest cues first, and the most when reversed. Sorting by Quality puts the files most worth checking first: likely re-encoded, then weak, acceptable, good, limited bandwidth and lossless. Genre, Album, Label and Comment sort ignoring letter case; Year, Bitrate and Added sort as numbers and times, with the first click on Added newest first. Tracks with no value in the sorted column come last.
+
+### Search
+
+Type in the search field, or press Command F first, to filter as you type. Each word must match part of the file name, the title, the artist, the genre, the album or the label, the whole key code (`8a`), or the start of the tempo (`124`).
 
 Click a row to select it. The arrow keys, Page Up, Page Down, Home and End move the selection. Command click adds a track to the selection or takes it out, Shift click selects every row between, and Command A selects every track on show.
 
@@ -169,6 +184,7 @@ Limits: typing a bare note such as `a` or `c` is a word, not a key; add `m` or `
 - **All tracks** shows the whole library.
 - **Needs review** shows the tracks worth checking by ear: those whose key is rated low confidence or whose tempo may be counted in the wrong octave, and not yet [corrected by you](#check-the-key-by-ear-and-correct-it), those whose tags [name another key](#when-the-tags-name-another-key), and those that could not be analyzed, within the folder on show when one is chosen. Its count follows that folder, and a line under the heading says why the tracks are there. Each row carries a small chip for each reason, such as **Key: relative or 5th?**, and the inspector says how to [settle it](#settle-a-track-under-needs-review). The confidence rating itself is not shown; [accuracy](../concepts/accuracy.md#confidence) explains how it is set.
 - **Favorites** shows the tracks you starred, in the order you starred them. See [Favorites](#favorites).
+- **Recently added** shows the tracks that arrived in the last 30 days, newest first, within the folder on show. The arrival is the file's creation time, or its modification time where the platform has none. The view obeys the filter bar like the others.
 - **Missing files** shows the tracks whose file is no longer where it was, within the folder on show. The entry appears only while at least one file is missing; when the last one is found again or removed, the table returns to **All tracks**. See [Missing files](#missing-files).
 - **Folders** shows each folder you added as a tree of the folders inside it, to any depth, with the number of tracks in each, counting the folders inside it. Folders with no audio files anywhere inside them are left out.
 
@@ -882,7 +898,7 @@ While analysis runs, the toolbar says "about N min left" next to the progress ba
 
 ## What the app remembers
 
-The palette's recent tracks and most used commands are kept in memory only. Playlists and favorites are kept in `playlists.sqlite3`, as [Where playlists are kept](#where-playlists-are-kept) and [Where favorites are kept](#where-favorites-are-kept) explain. The folders you added, the theme, whether the sidebar is folded, the sizes you gave the inspector and the Deck strip, which sections of the inspector you opened or closed, the lanes of the focus view you hid, the metronome's sound, volume and accent, the folders you opened in the tree, the folder on show, the column widths you chose, the track filters, how keys and tempos are shown and the tag writing settings are kept in `settings.json`. The backups of tag writes are kept in the `tag-writes` folder beside it:
+The palette's recent tracks and most used commands are kept in memory only. Playlists and favorites are kept in `playlists.sqlite3`, as [Where playlists are kept](#where-playlists-are-kept) and [Where favorites are kept](#where-favorites-are-kept) explain. The folders you added, the theme, whether the sidebar is folded, the sizes you gave the inspector and the Deck strip, which sections of the inspector you opened or closed, the lanes of the focus view you hid, the metronome's sound, volume and accent, the folders you opened in the tree, the folder on show, the column widths you chose, which optional columns you show, the track filters, how keys and tempos are shown and the tag writing settings are kept in `settings.json`. The backups of tag writes are kept in the `tag-writes` folder beside it:
 
 | System | Folder |
 | --- | --- |

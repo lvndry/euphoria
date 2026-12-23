@@ -58,6 +58,20 @@ pub(crate) enum ColumnId {
     Format,
     /// Where the file is, from the folder on show.
     Folder,
+    /// The genre from the tags.
+    Genre,
+    /// The album from the tags.
+    Album,
+    /// The label from the tags.
+    Label,
+    /// The year from the tags.
+    Year,
+    /// The comment from the tags.
+    Comment,
+    /// The bit rate the quality analysis measured, in kbit/s.
+    Bitrate,
+    /// When the track arrived.
+    Added,
 }
 
 /// How wide a column is before the user drags it.
@@ -71,11 +85,18 @@ enum UsualWidth {
 }
 
 /// The columns left out when the table is too narrow, first to last.
-const LEFT_OUT_FIRST: [ColumnId; 9] = [
+const LEFT_OUT_FIRST: [ColumnId; 16] = [
     ColumnId::Cues,
     ColumnId::Format,
     ColumnId::Quality,
     ColumnId::Stage,
+    ColumnId::Genre,
+    ColumnId::Album,
+    ColumnId::Label,
+    ColumnId::Year,
+    ColumnId::Comment,
+    ColumnId::Bitrate,
+    ColumnId::Added,
     ColumnId::Folder,
     ColumnId::Artist,
     ColumnId::Time,
@@ -91,7 +112,7 @@ const LEFT_OUT_BEFORE_PATHS_ARE_CUT: [ColumnId; 3] =
 
 impl ColumnId {
     /// Every column, left to right.
-    pub(crate) const ALL: [ColumnId; 13] = [
+    pub(crate) const ALL: [ColumnId; 20] = [
         ColumnId::Number,
         ColumnId::Title,
         ColumnId::Artist,
@@ -103,6 +124,41 @@ impl ColumnId {
         ColumnId::Cues,
         ColumnId::Quality,
         ColumnId::Time,
+        ColumnId::Format,
+        ColumnId::Folder,
+        ColumnId::Genre,
+        ColumnId::Album,
+        ColumnId::Label,
+        ColumnId::Year,
+        ColumnId::Comment,
+        ColumnId::Bitrate,
+        ColumnId::Added,
+    ];
+
+    /// Every column the user can show or hide, in the order the picker
+    /// lists them: the ones after the always shown ones, left to right.
+    pub(crate) const OPTIONAL: [ColumnId; 13] = [
+        ColumnId::MusicalKey,
+        ColumnId::Stage,
+        ColumnId::Cues,
+        ColumnId::Quality,
+        ColumnId::Format,
+        ColumnId::Folder,
+        ColumnId::Genre,
+        ColumnId::Album,
+        ColumnId::Label,
+        ColumnId::Year,
+        ColumnId::Comment,
+        ColumnId::Bitrate,
+        ColumnId::Added,
+    ];
+
+    /// The optional columns shown before the user chooses: the ones the
+    /// track table has always shown.
+    pub(crate) const DEFAULT_OPTIONAL: [ColumnId; 5] = [
+        ColumnId::MusicalKey,
+        ColumnId::Cues,
+        ColumnId::Quality,
         ColumnId::Format,
         ColumnId::Folder,
     ];
@@ -123,6 +179,13 @@ impl ColumnId {
             ColumnId::Time => "time",
             ColumnId::Format => "format",
             ColumnId::Folder => "folder",
+            ColumnId::Genre => "genre",
+            ColumnId::Album => "album",
+            ColumnId::Label => "label",
+            ColumnId::Year => "year",
+            ColumnId::Comment => "comment",
+            ColumnId::Bitrate => "bitrate",
+            ColumnId::Added => "added",
         }
     }
 
@@ -142,6 +205,13 @@ impl ColumnId {
             ColumnId::Time => "Time",
             ColumnId::Format => "Format",
             ColumnId::Folder => "Folder",
+            ColumnId::Genre => "Genre",
+            ColumnId::Album => "Album",
+            ColumnId::Label => "Label",
+            ColumnId::Year => "Year",
+            ColumnId::Comment => "Comment",
+            ColumnId::Bitrate => "Bitrate",
+            ColumnId::Added => "Added",
         }
     }
 
@@ -160,6 +230,13 @@ impl ColumnId {
             ColumnId::Time => UsualWidth::Fixed(48.0),
             ColumnId::Format => UsualWidth::Fixed(56.0),
             ColumnId::Folder => UsualWidth::FolderPaths,
+            ColumnId::Genre => UsualWidth::Fixed(96.0),
+            ColumnId::Album => UsualWidth::Fixed(150.0),
+            ColumnId::Label => UsualWidth::Fixed(120.0),
+            ColumnId::Year => UsualWidth::Fixed(52.0),
+            ColumnId::Comment => UsualWidth::Fixed(140.0),
+            ColumnId::Bitrate => UsualWidth::Fixed(64.0),
+            ColumnId::Added => UsualWidth::Fixed(84.0),
         }
     }
 
@@ -180,6 +257,13 @@ impl ColumnId {
             ColumnId::Time => 40.0,
             ColumnId::Format => 44.0,
             ColumnId::Folder => NARROWEST_FOLDER,
+            ColumnId::Genre => 64.0,
+            ColumnId::Album => 80.0,
+            ColumnId::Label => 70.0,
+            ColumnId::Year => 44.0,
+            ColumnId::Comment => 80.0,
+            ColumnId::Bitrate => 52.0,
+            ColumnId::Added => 60.0,
         }
     }
 
@@ -187,7 +271,13 @@ impl ColumnId {
     pub(crate) fn is_right_aligned(self) -> bool {
         matches!(
             self,
-            ColumnId::Number | ColumnId::Bpm | ColumnId::Cues | ColumnId::Time
+            ColumnId::Number
+                | ColumnId::Bpm
+                | ColumnId::Cues
+                | ColumnId::Time
+                | ColumnId::Year
+                | ColumnId::Bitrate
+                | ColumnId::Added
         )
     }
 
@@ -206,6 +296,13 @@ impl ColumnId {
             ColumnId::Time => Some(SortColumn::Duration),
             ColumnId::Format => Some(SortColumn::Format),
             ColumnId::Folder => Some(SortColumn::Folder),
+            ColumnId::Genre => Some(SortColumn::Genre),
+            ColumnId::Album => Some(SortColumn::Album),
+            ColumnId::Label => Some(SortColumn::Label),
+            ColumnId::Year => Some(SortColumn::Year),
+            ColumnId::Comment => Some(SortColumn::Comment),
+            ColumnId::Bitrate => Some(SortColumn::Bitrate),
+            ColumnId::Added => Some(SortColumn::Added),
         }
     }
 
@@ -215,6 +312,73 @@ impl ColumnId {
             .iter()
             .position(|column| *column == self)
             .unwrap_or_default()
+    }
+}
+
+impl ColumnId {
+    /// True for a column the user can show or hide in the picker. The
+    /// others, Number, Title, Artist and Key, are always shown.
+    pub(crate) fn is_optional(self) -> bool {
+        ColumnId::OPTIONAL.contains(&self)
+    }
+}
+
+/// Which optional columns the table shows, kept in the settings file as
+/// their names. A name this version does not know is dropped, and a file
+/// with no choice opens with [`ColumnChoices::default`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ColumnChoices(HashSet<ColumnId>);
+
+impl Default for ColumnChoices {
+    fn default() -> Self {
+        Self(ColumnId::DEFAULT_OPTIONAL.iter().copied().collect())
+    }
+}
+
+impl Serialize for ColumnChoices {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut names: Vec<&'static str> = self.0.iter().map(|column| column.name()).collect();
+        names.sort_unstable();
+        names.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnChoices {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let names = <Vec<String> as Deserialize>::deserialize(deserializer)?;
+        let shown = names
+            .iter()
+            .filter_map(|name| {
+                ColumnId::OPTIONAL
+                    .into_iter()
+                    .find(|column| column.name() == name)
+            })
+            .collect();
+        Ok(Self(shown))
+    }
+}
+
+impl ColumnChoices {
+    /// The default choices plus Stage, for the tests of the old Stage
+    /// switch.
+    #[cfg(test)]
+    fn default_with_stage() -> Self {
+        let mut choices = Self::default();
+        choices.0.insert(ColumnId::Stage);
+        choices
+    }
+
+    /// True when `column` is shown.
+    pub(crate) fn shows(&self, column: ColumnId) -> bool {
+        self.0.contains(&column)
+    }
+
+    /// Shows or hides `column` and returns whether it is shown after.
+    pub(crate) fn toggle(&mut self, column: ColumnId) -> bool {
+        if !self.0.remove(&column) {
+            self.0.insert(column);
+        }
+        self.shows(column)
     }
 }
 
@@ -296,21 +460,22 @@ impl TableLayout {
     /// that does not fit, the sized columns go down to their narrowest.
     #[cfg(test)]
     pub(crate) fn new(table_width: f32, chosen: &ColumnWidths, longest_path: f32) -> Self {
-        Self::with_stage_column(table_width, chosen, longest_path, false)
+        Self::with_optional_columns(table_width, chosen, longest_path, &ColumnChoices::default())
     }
 
-    /// [`TableLayout::new`], with the Stage column after Energy when
-    /// `shows_stage`. It is left out first of the columns the user turned on.
-    pub(crate) fn with_stage_column(
+    /// [`TableLayout::new`], showing the optional columns of `choices`. A
+    /// shown column is left out before the always shown ones when the table
+    /// is too narrow.
+    pub(crate) fn with_optional_columns(
         table_width: f32,
         chosen: &ColumnWidths,
         longest_path: f32,
-        shows_stage: bool,
+        choices: &ColumnChoices,
     ) -> Self {
         let mut shown: Vec<ColumnId> = ColumnId::ALL
             .iter()
             .copied()
-            .filter(|column| shows_stage || *column != ColumnId::Stage)
+            .filter(|column| !column.is_optional() || choices.shows(*column))
             .collect();
         let mut left_out_next = LEFT_OUT_FIRST.iter().peekable();
         let mut folder_cap = f32::INFINITY;
@@ -538,11 +703,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_table_shows_every_column_and_gives_the_rest_to_title_and_artist() {
+    fn a_wide_table_shows_every_default_column_and_gives_the_rest_to_title_and_artist() {
         let layout = TableLayout::new(1800.0, &ColumnWidths::default(), 133.0);
         let usual: Vec<ColumnId> = ColumnId::ALL
             .into_iter()
-            .filter(|column| *column != ColumnId::Stage)
+            .filter(|column| !column.is_optional() || ColumnChoices::default().shows(*column))
             .collect();
         assert_eq!(shown(&layout), usual);
         let title = layout.width_of(ColumnId::Title).unwrap();
@@ -684,7 +849,12 @@ mod tests {
     fn the_stage_column_is_off_until_asked_for_and_sits_after_energy() {
         let off = TableLayout::new(1800.0, &ColumnWidths::default(), 133.0);
         assert!(!off.shows(ColumnId::Stage));
-        let on = TableLayout::with_stage_column(1800.0, &ColumnWidths::default(), 133.0, true);
+        let on = TableLayout::with_optional_columns(
+            1800.0,
+            &ColumnWidths::default(),
+            133.0,
+            &ColumnChoices::default_with_stage(),
+        );
         let order = shown(&on);
         let energy = order.iter().position(|column| *column == ColumnId::Energy);
         let stage = order.iter().position(|column| *column == ColumnId::Stage);
@@ -694,19 +864,19 @@ mod tests {
 
     #[test]
     fn a_narrow_table_leaves_the_stage_column_out_before_the_folder_and_keeps_the_four() {
-        let narrow = TableLayout::with_stage_column(
+        let narrow = TableLayout::with_optional_columns(
             960.0 - 220.0 - 320.0,
             &ColumnWidths::default(),
             133.0,
-            true,
+            &ColumnChoices::default_with_stage(),
         );
         assert!(!narrow.shows(ColumnId::Stage));
         let width_without_cues_format_quality = 1180.0;
-        let medium = TableLayout::with_stage_column(
+        let medium = TableLayout::with_optional_columns(
             width_without_cues_format_quality,
             &ColumnWidths::default(),
             133.0,
-            true,
+            &ColumnChoices::default_with_stage(),
         );
         for column in [
             ColumnId::Title,

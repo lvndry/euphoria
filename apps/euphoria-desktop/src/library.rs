@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use euphoria_core::quality::{QualityReport, QualityVerdict};
 use euphoria_core::{
@@ -83,6 +84,15 @@ pub(crate) struct Track {
     pub(crate) tag_key: Option<TagKey>,
     /// The genre in the file's tags, once read.
     pub(crate) genre: Option<String>,
+    /// The year in the file's tags, once read.
+    pub(crate) year: Option<u16>,
+    /// The label in the file's tags, once read.
+    pub(crate) label: Option<String>,
+    /// The comment in the file's tags, once read.
+    pub(crate) comment: Option<String>,
+    /// When the track arrived: the file's creation time, read when the
+    /// file was scanned and falling back to its modification time.
+    pub(crate) added: Option<SystemTime>,
     /// The file extension in upper case, for example "FLAC".
     pub(crate) format: String,
     /// The name of the folder holding the file.
@@ -110,6 +120,9 @@ pub(crate) struct Track {
     artist_lowercase: Option<String>,
     folder_lowercase: String,
     genre_lowercase: Option<String>,
+    album_lowercase: Option<String>,
+    label_lowercase: Option<String>,
+    comment_lowercase: Option<String>,
 }
 
 impl Track {
@@ -130,10 +143,17 @@ impl Track {
         Self {
             folder_lowercase: folder.to_lowercase(),
             genre_lowercase: None,
+            album_lowercase: None,
+            label_lowercase: None,
+            comment_lowercase: None,
             file_name_lowercase: file_name.to_lowercase(),
             title_lowercase: file_name.to_lowercase(),
             artist_lowercase: None,
             genre: None,
+            year: None,
+            label: None,
+            comment: None,
+            added: None,
             path,
             tag_title: None,
             artist: None,
@@ -168,8 +188,8 @@ impl Track {
             .map_or_else(|| self.folder.clone(), Cow::into_owned)
     }
 
-    /// Takes the title, artist, album, genre and key field from the file's
-    /// tags.
+    /// Takes the title, artist, album, genre, key, year, label and comment
+    /// from the file's tags.
     fn set_names(&mut self, name: TrackName) {
         self.title_lowercase = name
             .title
@@ -181,23 +201,31 @@ impl Track {
             .as_deref()
             .map(|artist| euphoria_core::shown_artist(artist).to_lowercase());
         self.genre_lowercase = name.genre.as_deref().map(str::to_lowercase);
+        self.album_lowercase = name.album.as_deref().map(str::to_lowercase);
+        self.label_lowercase = name.label.as_deref().map(str::to_lowercase);
+        self.comment_lowercase = name.comment.as_deref().map(str::to_lowercase);
         self.tag_title = name.title;
         self.artist = name.artist;
         self.album = name.album;
         self.tag_key = name.key;
         self.genre = name.genre;
+        self.year = name.year;
+        self.label = name.label;
+        self.comment = name.comment;
     }
 
-    /// The lowercase title, artist, file name, folder name and genre, which
-    /// the command palette matches against. The artist and the genre are
-    /// empty when the tags have none.
-    pub(crate) fn search_fields(&self) -> [&str; 5] {
+    /// The lowercase title, artist, file name, folder name, genre, album
+    /// and label, which the command palette matches against. The fields the
+    /// tags have none of are empty.
+    pub(crate) fn search_fields(&self) -> [&str; 7] {
         [
             &self.title_lowercase,
             self.artist_lowercase.as_deref().unwrap_or_default(),
             &self.file_name_lowercase,
             &self.folder_lowercase,
             self.genre_lowercase.as_deref().unwrap_or_default(),
+            self.album_lowercase.as_deref().unwrap_or_default(),
+            self.label_lowercase.as_deref().unwrap_or_default(),
         ]
     }
 
@@ -334,6 +362,18 @@ impl Track {
         self.analysis().map(|analysis| analysis.duration_seconds)
     }
 
+    /// The average bit rate the quality analysis measured, in kbit/s, once
+    /// the track is analyzed.
+    pub(crate) fn bitrate_kbps(&self) -> Option<u32> {
+        self.quality().and_then(|report| report.bitrate_kbps)
+    }
+
+    /// True when the track arrived within [`RECENTLY_ADDED_DAYS`].
+    pub(crate) fn added_recently(&self) -> bool {
+        cutoff_of_recently_added()
+            .is_some_and(|cutoff| self.added.is_some_and(|added| added >= cutoff))
+    }
+
     /// The energy rating from 1 to 10: the one the user set, or the
     /// detected one.
     pub(crate) fn energy(&self) -> Option<u8> {
@@ -418,8 +458,8 @@ impl Track {
     }
 
     /// True when every word of `query_lowercase` matches the track: as part
-    /// of the file name, the title or the artist, as the whole Camelot code,
-    /// or as the start of the tempo.
+    /// of the file name, the title, the artist, the genre, the album or the
+    /// label, as the whole Camelot code, or as the start of the tempo.
     fn matches(&self, query_lowercase: &str) -> bool {
         query_lowercase.split_whitespace().all(|word| {
             self.file_name_lowercase.contains(word)
@@ -428,6 +468,18 @@ impl Track {
                     .artist_lowercase
                     .as_deref()
                     .is_some_and(|artist| artist.contains(word))
+                || self
+                    .genre_lowercase
+                    .as_deref()
+                    .is_some_and(|genre| genre.contains(word))
+                || self
+                    .album_lowercase
+                    .as_deref()
+                    .is_some_and(|album| album.contains(word))
+                || self
+                    .label_lowercase
+                    .as_deref()
+                    .is_some_and(|label| label.contains(word))
                 || self.key().is_some_and(|key| {
                     [key.camelot(), key.open_key(), key.short_name()]
                         .iter()
@@ -463,6 +515,20 @@ pub(crate) enum SortColumn {
     Format,
     /// Path of the containing folder, as the Folder column shows it.
     Folder,
+    /// Genre, ignoring letter case.
+    Genre,
+    /// Album, ignoring letter case.
+    Album,
+    /// Label, ignoring letter case.
+    Label,
+    /// Year, as a number.
+    Year,
+    /// Comment, ignoring letter case.
+    Comment,
+    /// Bit rate the quality analysis measured, as a number.
+    Bitrate,
+    /// When the track arrived.
+    Added,
 }
 
 /// A column and a direction.
@@ -476,7 +542,8 @@ pub(crate) struct SortOrder {
 
 impl SortOrder {
     /// The order after the header of `column` is clicked: ascending on a new
-    /// column, reversed on the current one.
+    /// column, reversed on the current one. The first click on Added is the
+    /// exception: newest first.
     pub(crate) fn after_click(current: Option<SortOrder>, column: SortColumn) -> SortOrder {
         match current {
             Some(order) if order.column == column => SortOrder {
@@ -485,7 +552,7 @@ impl SortOrder {
             },
             _ => SortOrder {
                 column,
-                descending: false,
+                descending: column == SortColumn::Added,
             },
         }
     }
@@ -503,6 +570,18 @@ pub(crate) enum LibraryFilter {
     NeedsReview,
     /// Tracks whose file is no longer where it was.
     Missing,
+    /// Tracks added within the last [`RECENTLY_ADDED_DAYS`] days.
+    RecentlyAdded,
+}
+
+/// How many days back the Recently added view reaches.
+pub(crate) const RECENTLY_ADDED_DAYS: u64 = 30;
+
+/// The time [`RECENTLY_ADDED_DAYS`] days before now, or `None` when the
+/// clock is before then.
+fn cutoff_of_recently_added() -> Option<SystemTime> {
+    let age = Duration::from_secs(RECENTLY_ADDED_DAYS * 24 * 60 * 60);
+    SystemTime::now().checked_sub(age)
 }
 
 /// How many tracks are in each state.
@@ -515,6 +594,8 @@ pub(crate) struct LibraryCounts {
     pub(crate) needs_review: usize,
     /// Tracks whose file is no longer where it was.
     pub(crate) missing: usize,
+    /// Tracks added within the last [`RECENTLY_ADDED_DAYS`] days.
+    pub(crate) recently_added: usize,
 }
 
 /// Every track the user has added, in the order they were added.
@@ -948,6 +1029,24 @@ impl Library {
         true
     }
 
+    /// Sets when the tracks at the given paths arrived, from the file times
+    /// read at the scan. Returns how many tracks it set.
+    pub(crate) fn set_added_times(&mut self, added: &HashMap<PathBuf, SystemTime>) -> usize {
+        let mut changed = 0;
+        for (path, time) in added {
+            if let Some(index) = self.index_by_path.get(path).copied()
+                && let Some(track) = self.tracks.get_mut(index)
+            {
+                track.added = Some(*time);
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.revision += 1;
+        }
+        changed
+    }
+
     /// How many tracks are in each state.
     pub(crate) fn counts(&self) -> LibraryCounts {
         LibraryCounts {
@@ -957,6 +1056,11 @@ impl Library {
                 .tracks
                 .iter()
                 .filter(|track| track.is_missing())
+                .count(),
+            recently_added: self
+                .tracks
+                .iter()
+                .filter(|track| track.added_recently())
                 .count(),
         }
     }
@@ -987,6 +1091,7 @@ impl Library {
                 LibraryFilter::AllTracks => true,
                 LibraryFilter::NeedsReview => track.needs_review(),
                 LibraryFilter::Missing => track.is_missing(),
+                LibraryFilter::RecentlyAdded => track.added_recently(),
             })
             .filter(|(_, track)| folder.is_none_or(|folder| track.path.starts_with(folder)))
             .filter(|(_, track)| track.matches(&query_lowercase))
@@ -1083,6 +1188,43 @@ fn compare_tracks(first: &Track, second: &Track, sort_order: SortOrder) -> Order
         ),
         SortColumn::Format => directed(first.format.cmp(&second.format), sort_order),
         SortColumn::Folder => Ordering::Equal,
+        SortColumn::Genre => compare_optional(
+            first.genre_lowercase.as_ref(),
+            second.genre_lowercase.as_ref(),
+            sort_order,
+            Ord::cmp,
+        ),
+        SortColumn::Album => compare_optional(
+            first.album_lowercase.as_ref(),
+            second.album_lowercase.as_ref(),
+            sort_order,
+            Ord::cmp,
+        ),
+        SortColumn::Label => compare_optional(
+            first.label_lowercase.as_ref(),
+            second.label_lowercase.as_ref(),
+            sort_order,
+            Ord::cmp,
+        ),
+        SortColumn::Year => compare_optional(first.year, second.year, sort_order, Ord::cmp),
+        SortColumn::Comment => compare_optional(
+            first.comment_lowercase.as_ref(),
+            second.comment_lowercase.as_ref(),
+            sort_order,
+            Ord::cmp,
+        ),
+        SortColumn::Bitrate => compare_optional(
+            first.bitrate_kbps(),
+            second.bitrate_kbps(),
+            sort_order,
+            Ord::cmp,
+        ),
+        SortColumn::Added => compare_optional(
+            first.added.map(to_seconds),
+            second.added.map(to_seconds),
+            sort_order,
+            f64::total_cmp,
+        ),
         SortColumn::Key => compare_optional(
             first
                 .key()
@@ -1113,6 +1255,13 @@ fn compare_tracks(first: &Track, second: &Track, sort_order: SortOrder) -> Order
             f32::total_cmp,
         ),
     }
+}
+
+/// An instant as seconds since the Unix epoch, for sorting instants. An
+/// instant before the epoch sorts before all of them.
+fn to_seconds(time: SystemTime) -> f64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map_or(f64::MIN, |age| age.as_secs_f64())
 }
 
 /// Where a verdict sits from the most to the least worth checking.
@@ -2008,6 +2157,7 @@ mod tests {
                 total: 6,
                 needs_review: 1,
                 missing: 0,
+                recently_added: 0,
             }
         );
         library.record_outcome(
@@ -2339,7 +2489,7 @@ mod tests {
 
     /// The shortest of three runs of filtering and sorting `library` by key,
     /// so that a moment the test machine spends on other work does not count.
-    fn shortest_sort_time(library: &Library) -> std::time::Duration {
+    fn shortest_sort_time(library: &Library) -> Duration {
         (0..3)
             .map(|_| {
                 let started = std::time::Instant::now();
@@ -2370,7 +2520,7 @@ mod tests {
         // bound is ten times that, so only a far slower filter or sort,
         // such as one that allocates in every comparison, fails it.
         assert!(
-            elapsed < std::time::Duration::from_secs(3),
+            elapsed < Duration::from_secs(3),
             "10,000 tracks took {elapsed:?}"
         );
     }
@@ -2410,5 +2560,114 @@ mod tests {
             library.track_by_path(path).unwrap().cue_count(),
             Some(shown.len())
         );
+    }
+
+    #[test]
+    fn sorting_by_genre_is_case_insensitive_and_puts_empty_genres_last() {
+        let mut library = Library::default();
+        let paths = ["/music/a.mp3", "/music/b.mp3", "/music/c.mp3"];
+        library.add_files(paths.map(PathBuf::from).to_vec());
+        library.set_names(
+            Path::new("/music/a.mp3"),
+            TrackName {
+                genre: Some("techno".to_string()),
+                ..TrackName::default()
+            },
+        );
+        library.set_names(
+            Path::new("/music/b.mp3"),
+            TrackName {
+                genre: Some("Afro House".to_string()),
+                ..TrackName::default()
+            },
+        );
+        let sorted = visible(&library, "", ascending(SortColumn::Genre));
+        assert_eq!(
+            sorted[..2],
+            ["b.mp3", "a.mp3"],
+            "afro house sorts before techno"
+        );
+        assert_eq!(sorted[2], "c.mp3", "no genre is last");
+    }
+
+    #[test]
+    fn sorting_by_year_is_numeric_and_puts_missing_years_last() {
+        let mut library = Library::default();
+        let paths = ["/music/a.mp3", "/music/b.mp3", "/music/c.mp3"];
+        library.add_files(paths.map(PathBuf::from).to_vec());
+        for (path, year) in [
+            ("/music/a.mp3", Some(2005_u16)),
+            ("/music/b.mp3", Some(999)),
+            ("/music/c.mp3", None),
+        ] {
+            library.set_names(
+                Path::new(path),
+                TrackName {
+                    year,
+                    ..TrackName::default()
+                },
+            );
+        }
+        let sorted = visible(&library, "", ascending(SortColumn::Year));
+        assert_eq!(sorted, ["b.mp3", "a.mp3", "c.mp3"], "999 sorts before 2005");
+    }
+
+    #[test]
+    fn search_matches_the_genre_the_album_and_the_label() {
+        let mut library = sample_library();
+        library.set_names(
+            Path::new("/music/techno/Glasshouse.flac"),
+            TrackName {
+                album: Some("Harbour Lights".to_string()),
+                label: Some("Night Waves".to_string()),
+                genre: Some("Melodic Techno".to_string()),
+                ..TrackName::default()
+            },
+        );
+        assert_eq!(visible(&library, "night waves", None), ["Glasshouse.flac"]);
+        assert_eq!(visible(&library, "harbour", None), ["Glasshouse.flac"]);
+        assert_eq!(visible(&library, "melodic", None), ["Glasshouse.flac"]);
+    }
+
+    #[test]
+    fn recently_added_lists_only_the_tracks_added_in_the_last_30_days_newest_first() {
+        let mut library = Library::default();
+        let paths = ["/music/fresh.mp3", "/music/old.mp3"];
+        library.add_files(paths.map(PathBuf::from).to_vec());
+        let fresh = SystemTime::now() - Duration::from_secs(24 * 60 * 60);
+        let older = SystemTime::now() - Duration::from_secs(45 * 24 * 60 * 60);
+        assert_eq!(
+            library.counts().recently_added,
+            0,
+            "an unknown time is not recent"
+        );
+        assert_eq!(
+            library.set_added_times(&HashMap::from([
+                (PathBuf::from("/music/fresh.mp3"), fresh),
+                (PathBuf::from("/music/old.mp3"), older),
+            ])),
+            2
+        );
+        assert_eq!(library.counts().recently_added, 1);
+        let recent = library.visible_tracks(
+            LibraryFilter::RecentlyAdded,
+            None,
+            "",
+            &TrackFilters::default(),
+            None,
+            &FolderColumn::default(),
+        );
+        assert_eq!(names(&library, &recent), ["fresh.mp3"]);
+        let newest_first = library.visible_tracks(
+            LibraryFilter::AllTracks,
+            None,
+            "",
+            &TrackFilters::default(),
+            descending(SortColumn::Added),
+            &FolderColumn::default(),
+        );
+        assert_eq!(names(&library, &newest_first), ["fresh.mp3", "old.mp3"]);
+        let first_click = SortOrder::after_click(None, SortColumn::Added);
+        assert!(first_click.descending, "the first click is newest first");
     }
 }

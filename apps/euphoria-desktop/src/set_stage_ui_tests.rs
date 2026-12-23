@@ -54,7 +54,7 @@ fn the_stage_column_is_off_until_the_settings_turn_it_on(cx: &mut TestAppContext
     assert!(is_shown(window, "filter-button", cx));
     cx.update(|cx| {
         let app = view.read(cx);
-        assert!(app.display.show_stage_column);
+        assert!(app.column_choices.shows(ColumnId::Stage));
         assert!(app.table_layout.shows(ColumnId::Stage));
         let texts = app.column_texts(ColumnId::Stage);
         assert!(
