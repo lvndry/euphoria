@@ -380,11 +380,8 @@ mod tests {
             library.set_names(
                 Path::new(path),
                 euphoria_core::TrackName {
-                    title: None,
-                    artist: None,
-                    album: None,
                     genre: Some(genre.to_string()),
-                    key: None,
+                    ..euphoria_core::TrackName::default()
                 },
             );
         }

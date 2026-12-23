@@ -99,15 +99,12 @@ fn open_genre_counts_sized(
                     (
                         track.path.clone(),
                         euphoria_core::TrackName {
-                            title: None,
-                            artist: None,
-                            album: None,
                             genre: Some(if track.path.to_string_lossy().contains("techno") {
                                 "Techno".to_string()
                             } else {
                                 "House".to_string()
                             }),
-                            key: None,
+                            ..euphoria_core::TrackName::default()
                         },
                     )
                 })
