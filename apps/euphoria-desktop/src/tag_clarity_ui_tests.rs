@@ -17,7 +17,10 @@ use crate::label_preview::{
     LabelPreview, LibraryChange, PreviewInput, plan_library_change, plan_preview,
 };
 use crate::tag_flow::{PreviewKind, TagPanel};
-use crate::tag_settings::{LabelChoice, NotationChoice, ProgramChoice, TagSettings};
+use crate::tag_settings::{
+    LabelChoice, LabelContentChoice, LabelNotationChoice, NotationChoice, ProgramChoice,
+    TagSettings,
+};
 use crate::tag_writing::testing::{self as tag_testing, ScratchFolder};
 use crate::tag_writing::{PreviewRow, WriteTarget};
 use crate::ui_tests::{
@@ -234,10 +237,7 @@ fn the_rules_list_matches_the_settings() {
         program: ProgramChoice::Rekordbox,
         ..TagSettings::default()
     };
-    assert_eq!(
-        rules(&rekordbox)[2],
-        "Energy label at the start of the comment"
-    );
+    assert_eq!(rules(&rekordbox)[2], "Energy label at the start of comment");
     let changed = TagSettings {
         program: ProgramChoice::Rekordbox,
         label: Some(LabelChoice::Grouping),
@@ -251,7 +251,7 @@ fn the_rules_list_matches_the_settings() {
         [
             "Keys already in files are replaced",
             "Low confidence values are written",
-            "Energy label at the start of the grouping",
+            "Energy label at the start of grouping",
             "The tempo is not written",
         ]
     );
@@ -782,4 +782,68 @@ fn a_selected_track_whose_file_is_missing_falls_back_to_the_example() {
             .iter()
             .all(|note| !note.contains("No such file"))
     );
+}
+
+#[test]
+fn every_label_option_changes_the_in_your_files_preview_and_the_toggle_pads_the_key() {
+    let base = TagSettings {
+        label: Some(LabelChoice::CommentStart),
+        ..TagSettings::default()
+    };
+    let preview = example_preview(&base);
+    let comment = row_named(&preview, "Comment").expect("a comment row");
+    assert_eq!(comment.label, "8A - Energy 7");
+
+    for (content, expected) in [
+        (LabelContentChoice::Key, "8A"),
+        (LabelContentChoice::Energy, "Energy 7"),
+        (LabelContentChoice::KeyTempoAndEnergy, "8A - 128 - Energy 7"),
+    ] {
+        let settings = TagSettings {
+            label_content: content,
+            ..base
+        };
+        let preview = example_preview(&settings);
+        let comment = row_named(&preview, "Comment").expect("a comment row");
+        assert_eq!(comment.label, expected, "{content:?}");
+    }
+
+    for (notation, expected) in [
+        (LabelNotationChoice::Camelot, "8A - Energy 7"),
+        (LabelNotationChoice::Musical, "Am - Energy 7"),
+        (LabelNotationChoice::OpenKey, "1m - Energy 7"),
+    ] {
+        let settings = TagSettings {
+            label_notation: notation,
+            ..base
+        };
+        let preview = example_preview(&settings);
+        let comment = row_named(&preview, "Comment").expect("a comment row");
+        assert_eq!(comment.label, expected, "{notation:?}");
+    }
+
+    let settings = TagSettings {
+        pad_camelot: true,
+        ..base
+    };
+    let preview = example_preview(&settings);
+    let key = row_named(&preview, "Key").expect("a key row");
+    assert_eq!(key.value(), "08A");
+    let comment = row_named(&preview, "Comment").expect("a comment row");
+    assert_eq!(comment.label, "08A - Energy 7");
+
+    for place in [
+        (LabelChoice::TitleStart, "Title"),
+        (LabelChoice::TitleEnd, "Title"),
+        (LabelChoice::ArtistStart, "Artist"),
+        (LabelChoice::CommentReplace, "Comment"),
+    ] {
+        let settings = TagSettings {
+            label: Some(place.0),
+            ..TagSettings::default()
+        };
+        let preview = example_preview(&settings);
+        let row = row_named(&preview, place.1).expect("the labelled field");
+        assert_eq!(row.label, "8A - Energy 7", "{place:?}");
+    }
 }

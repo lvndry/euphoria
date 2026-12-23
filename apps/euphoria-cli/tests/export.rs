@@ -295,9 +295,9 @@ fn exports_every_fixture_with_its_location_key_and_tempo() {
     assert_eq!(analyzed.len(), AUDIO_FIXTURES.len());
     for (name, analysis) in AUDIO_FIXTURES.iter().zip(&analyzed) {
         let path = fixtures.join(name);
-        assert_eq!(analysis["path"], text(&export_path(&path)));
+        assert_eq!(analysis["path"], text(&path));
         let track = library.track(&path);
-        assert!(track.path.is_file(), "{track:?}");
+        assert!(path.is_file(), "{track:?}");
         assert_eq!(track.total_time, "1", "{track:?}");
         assert_eq!(
             track.name.as_deref(),
@@ -711,7 +711,7 @@ fn an_output_that_is_one_of_the_audio_files_is_refused_even_with_force() {
     assert_success(&allowed);
     assert_eq!(
         ExportedLibrary::read(&library_folder.join("library.xml")).tracks[0].path,
-        song
+        export_path(&song)
     );
 }
 
@@ -1271,7 +1271,7 @@ fn cues_are_written_only_for_tracks_without_cues_in_the_collection() {
                 .expect("a folder name")
                 .to_string_lossy()
                 .into_owned(),
-            vec![other]
+            vec![export_path(&other)]
         )]
     );
 }
